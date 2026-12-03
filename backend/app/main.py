@@ -16,10 +16,13 @@ from database import get_db, init_db, DB_PATH
 from pdf_generator import generate_quotation_pdf, generate_purchase_list_pdf
 
 app = FastAPI(
-    title="CateringOS Multi-Tenant ERP & Procurement API",
-    version="2.0.0",
-    description="White-Label Multi-Tenant SaaS Platform for Catering Services & Banquet Operations"
+    title="CaterNex Multi-Tenant ERP & Procurement API",
+    version="2.1.0",
+    description="CaterNex White-Label Multi-Tenant SaaS Platform for Catering Services & Banquet Operations"
 )
+
+# Ensure database tables & additive migrations exist on startup
+init_db()
 
 app.add_middleware(
     CORSMiddleware,
@@ -256,10 +259,21 @@ class QuotationItemInput(BaseModel):
     menu_item_id: Optional[int] = None
     item_name: str
     category: Optional[str] = None
+    menu_group_name: Optional[str] = None
     service_type: Optional[str] = "STANDARD"
     pricing_unit: Optional[str] = "PER_PERSON"
     selling_price: float
     quantity: float = 1.0
+
+class MenuGroupCreate(BaseModel):
+    name: str
+    description: Optional[str] = ""
+    pricing_mode: Optional[str] = "SUM_OF_DISHES"
+    fixed_price: Optional[float] = None
+    pricing_unit: Optional[str] = "PER_PERSON"
+    display_order: Optional[int] = 0
+    is_active: Optional[int] = 1
+    menu_item_ids: List[int] = []
 
 class QuotationAddonInput(BaseModel):
     addon_id: Optional[int] = None
@@ -342,8 +356,8 @@ class SavePurchaseListRequest(BaseModel):
 def login(creds: LoginRequest, db: sqlite3.Connection = Depends(get_db)):
     pw_h = hash_pw(creds.password)
     user = db.execute(
-        "SELECT id, email, full_name, role, max_discount_pct, is_active, tenant_id FROM users WHERE email = ? AND (password_hash = ? OR (email = 'user@bandco.com' AND ? IN ('user123', 'admin123')))",
-        (creds.email.lower().strip(), pw_h, creds.password)
+        "SELECT id, email, full_name, role, max_discount_pct, is_active, tenant_id FROM users WHERE email = ? AND password_hash = ?",
+        (creds.email.lower().strip(), pw_h)
     ).fetchone()
 
     if not user:
@@ -1037,6 +1051,7 @@ def delete_menu_item(
     db.execute("DELETE FROM recipes WHERE menu_item_id = ?", (id,))
     db.execute("DELETE FROM price_history WHERE menu_item_id = ?", (id,))
     db.execute("DELETE FROM package_items WHERE menu_item_id = ?", (id,))
+    db.execute("DELETE FROM menu_group_items WHERE menu_item_id = ?", (id,))
     db.execute("UPDATE quotation_items SET menu_item_id = NULL WHERE menu_item_id = ?", (id,))
     if ctx["role"] == "SUPER_ADMIN":
         db.execute("DELETE FROM menu_items WHERE id = ?", (id,))
@@ -1044,6 +1059,152 @@ def delete_menu_item(
         db.execute("DELETE FROM menu_items WHERE id = ? AND tenant_id = ?", (id, t_id))
     db.commit()
     return {"success": True, "message": "Item deleted"}
+
+# ==================== CUSTOMIZABLE MENU GROUPS ====================
+
+def _hydrate_menu_group(group_row: sqlite3.Row, db: sqlite3.Connection) -> dict:
+    g = dict(group_row)
+    item_rows = db.execute('''
+        SELECT m.*, c.name as category_name, mgi.display_order as group_item_order
+        FROM menu_group_items mgi
+        JOIN menu_items m ON m.id = mgi.menu_item_id
+        LEFT JOIN categories c ON m.category_id = c.id
+        WHERE mgi.group_id = ?
+        ORDER BY mgi.display_order ASC, m.name ASC
+    ''', (g["id"],)).fetchall()
+    items = [dict(r) for r in item_rows]
+    calculated_price = sum(float(it.get("selling_price") or 0) for it in items)
+    pricing_mode = g.get("pricing_mode") or "SUM_OF_DISHES"
+    fixed_price = g.get("fixed_price")
+    effective_price = float(fixed_price) if (pricing_mode == "FIXED_PRICE" and fixed_price is not None) else calculated_price
+    g["items"] = items
+    g["menu_item_ids"] = [it["id"] for it in items]
+    g["item_count"] = len(items)
+    g["calculated_price"] = round(calculated_price, 2)
+    g["effective_price"] = round(effective_price, 2)
+    return g
+
+@app.get("/api/menu-groups")
+def list_menu_groups(
+    active_only: bool = False,
+    ctx: dict = Depends(get_current_user_context),
+    db: sqlite3.Connection = Depends(get_db)
+):
+    t_id = ctx["tenant_id"]
+    sql = "SELECT * FROM menu_groups WHERE tenant_id = ?"
+    params: list = [t_id]
+    if active_only:
+        sql += " AND is_active = 1"
+    sql += " ORDER BY display_order ASC, name ASC"
+    rows = db.execute(sql, params).fetchall()
+    return [_hydrate_menu_group(r, db) for r in rows]
+
+@app.post("/api/menu-groups")
+def create_menu_group(
+    payload: MenuGroupCreate,
+    ctx: dict = Depends(get_current_user_context),
+    role: str = Depends(require_roles(["ADMIN", "MANAGER", "SUPER_ADMIN", "SALESPERSON"])),
+    db: sqlite3.Connection = Depends(get_db)
+):
+    t_id = ctx["tenant_id"]
+    name = (payload.name or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Menu group name is required")
+    pricing_mode = payload.pricing_mode if payload.pricing_mode in ("SUM_OF_DISHES", "FIXED_PRICE") else "SUM_OF_DISHES"
+    cur = db.execute('''
+        INSERT INTO menu_groups (
+            tenant_id, name, description, pricing_mode, fixed_price,
+            pricing_unit, display_order, is_active
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ''', (
+        t_id, name, payload.description or "", pricing_mode,
+        payload.fixed_price if pricing_mode == "FIXED_PRICE" else None,
+        payload.pricing_unit or "PER_PERSON",
+        payload.display_order or 0,
+        payload.is_active if payload.is_active is not None else 1
+    ))
+    group_id = cur.lastrowid
+
+    seen = set()
+    for idx, mid in enumerate(payload.menu_item_ids or []):
+        if mid in seen:
+            continue
+        seen.add(mid)
+        chk = db.execute("SELECT id FROM menu_items WHERE id = ? AND tenant_id = ?", (mid, t_id)).fetchone()
+        if chk:
+            db.execute(
+                "INSERT OR IGNORE INTO menu_group_items (group_id, menu_item_id, display_order) VALUES (?, ?, ?)",
+                (group_id, mid, idx)
+            )
+
+    db.commit()
+    row = db.execute("SELECT * FROM menu_groups WHERE id = ?", (group_id,)).fetchone()
+    return _hydrate_menu_group(row, db)
+
+@app.put("/api/menu-groups/{id}")
+def update_menu_group(
+    id: int,
+    payload: MenuGroupCreate,
+    ctx: dict = Depends(get_current_user_context),
+    role: str = Depends(require_roles(["ADMIN", "MANAGER", "SUPER_ADMIN", "SALESPERSON"])),
+    db: sqlite3.Connection = Depends(get_db)
+):
+    t_id = ctx["tenant_id"]
+    existing = db.execute("SELECT * FROM menu_groups WHERE id = ? AND tenant_id = ?", (id, t_id)).fetchone()
+    if not existing:
+        raise HTTPException(status_code=404, detail="Menu group not found")
+
+    name = (payload.name or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Menu group name is required")
+    pricing_mode = payload.pricing_mode if payload.pricing_mode in ("SUM_OF_DISHES", "FIXED_PRICE") else "SUM_OF_DISHES"
+
+    db.execute('''
+        UPDATE menu_groups SET
+            name = ?, description = ?, pricing_mode = ?, fixed_price = ?,
+            pricing_unit = ?, display_order = ?, is_active = ?, updated_at = CURRENT_TIMESTAMP
+        WHERE id = ? AND tenant_id = ?
+    ''', (
+        name, payload.description or "", pricing_mode,
+        payload.fixed_price if pricing_mode == "FIXED_PRICE" else None,
+        payload.pricing_unit or "PER_PERSON",
+        payload.display_order or 0,
+        payload.is_active if payload.is_active is not None else 1,
+        id, t_id
+    ))
+
+    db.execute("DELETE FROM menu_group_items WHERE group_id = ?", (id,))
+    seen = set()
+    for idx, mid in enumerate(payload.menu_item_ids or []):
+        if mid in seen:
+            continue
+        seen.add(mid)
+        chk = db.execute("SELECT id FROM menu_items WHERE id = ? AND tenant_id = ?", (mid, t_id)).fetchone()
+        if chk:
+            db.execute(
+                "INSERT OR IGNORE INTO menu_group_items (group_id, menu_item_id, display_order) VALUES (?, ?, ?)",
+                (id, mid, idx)
+            )
+
+    db.commit()
+    row = db.execute("SELECT * FROM menu_groups WHERE id = ?", (id,)).fetchone()
+    return _hydrate_menu_group(row, db)
+
+@app.delete("/api/menu-groups/{id}")
+def delete_menu_group(
+    id: int,
+    ctx: dict = Depends(get_current_user_context),
+    role: str = Depends(require_roles(["ADMIN", "MANAGER", "SUPER_ADMIN", "SALESPERSON"])),
+    db: sqlite3.Connection = Depends(get_db)
+):
+    t_id = ctx["tenant_id"]
+    existing = db.execute("SELECT id FROM menu_groups WHERE id = ? AND tenant_id = ?", (id, t_id)).fetchone()
+    if not existing:
+        raise HTTPException(status_code=404, detail="Menu group not found")
+    db.execute("DELETE FROM menu_group_items WHERE group_id = ?", (id,))
+    db.execute("DELETE FROM menu_groups WHERE id = ? AND tenant_id = ?", (id, t_id))
+    db.commit()
+    return {"success": True, "id": id}
 
 # ==================== RECIPE MANAGEMENT ====================
 
@@ -1903,10 +2064,10 @@ def create_quotation(
         db.execute('''
             INSERT INTO quotation_items (
                 quotation_id, menu_item_id, item_name_snapshot, category_snapshot,
-                service_type_snapshot, pricing_unit_snapshot, selling_price_snapshot,
+                menu_group_name, service_type_snapshot, pricing_unit_snapshot, selling_price_snapshot,
                 quantity, line_total
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ''', (new_q_id, menu_id, it.item_name, it.category, it.service_type, it.pricing_unit, it.selling_price, it.quantity, line_tot))
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''', (new_q_id, menu_id, it.item_name, it.category, it.menu_group_name, it.service_type, it.pricing_unit, it.selling_price, it.quantity, line_tot))
 
     # Addons
     for ad in payload.addons:
@@ -2102,10 +2263,10 @@ def update_quotation(
         db.execute('''
             INSERT INTO quotation_items (
                 quotation_id, menu_item_id, item_name_snapshot, category_snapshot,
-                service_type_snapshot, pricing_unit_snapshot, selling_price_snapshot,
+                menu_group_name, service_type_snapshot, pricing_unit_snapshot, selling_price_snapshot,
                 quantity, line_total
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ''', (id, menu_id, it.item_name, it.category, it.service_type, it.pricing_unit, it.selling_price, it.quantity, line_tot))
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''', (id, menu_id, it.item_name, it.category, it.menu_group_name, it.service_type, it.pricing_unit, it.selling_price, it.quantity, line_tot))
 
     # Re-insert addons
     db.execute("DELETE FROM quotation_addons WHERE quotation_id = ?", (id,))

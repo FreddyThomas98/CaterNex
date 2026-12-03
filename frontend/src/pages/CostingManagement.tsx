@@ -144,16 +144,17 @@ export const CostingManagement: React.FC<CostingManagementProps> = ({ userRole }
       {/* Search Toolbar */}
       <div style={{
         backgroundColor: '#FFFFFF',
-        padding: '0.75rem 1.25rem',
+        padding: '0.7rem 1rem',
         borderRadius: 'var(--radius-md)',
         border: '1px solid var(--border-subtle)',
-        marginBottom: '1.25rem',
+        marginBottom: '1rem',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        gap: '1rem'
+        flexWrap: 'wrap',
+        gap: '0.75rem'
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', width: '320px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flex: '1 1 220px', minWidth: 0 }}>
           <Search size={15} color="var(--text-muted)" />
           <input
             type="text"
@@ -163,19 +164,73 @@ export const CostingManagement: React.FC<CostingManagementProps> = ({ userRole }
             style={{
               border: 'none',
               background: 'none',
-              fontSize: '0.8125rem',
+              fontSize: '0.84rem',
               outline: 'none',
               width: '100%'
             }}
           />
         </div>
         <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-          Showing {filteredItems.length} of {overview?.item_count || 0} items
+          {filteredItems.length} / {overview?.item_count || 0} items
         </div>
       </div>
 
-      {/* Item Margin Breakdown Table */}
-      <div className="luxury-card" style={{ overflowX: 'auto', marginBottom: '2rem' }}>
+      {/* Mobile Costing Cards */}
+      <div className="mobile-only-cards" style={{ marginBottom: '1.5rem' }}>
+        {loading ? (
+          <div className="luxury-card" style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+            Loading costing records...
+          </div>
+        ) : filteredItems.length === 0 ? (
+          <div className="luxury-card" style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+            No items matched your search.
+          </div>
+        ) : (
+          filteredItems.map(i => (
+            <div key={i.id} className="luxury-card" style={{ padding: '0.9rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem', marginBottom: '0.6rem' }}>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.94rem' }}>{i.name}</div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{i.pricing_unit.replace('_', ' ')}</div>
+                </div>
+                <span style={{
+                  fontWeight: 700,
+                  color: i.margin_pct >= 30 ? '#047857' : '#B45309',
+                  backgroundColor: i.margin_pct >= 30 ? '#ECFDF5' : '#FEF3C7',
+                  padding: '0.18rem 0.5rem',
+                  borderRadius: '999px',
+                  fontSize: '0.74rem'
+                }}>
+                  {i.margin_pct}% margin
+                </span>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.4rem', padding: '0.55rem', backgroundColor: '#F8FAFC', borderRadius: '8px', fontSize: '0.76rem', marginBottom: '0.65rem' }}>
+                <div>
+                  <div style={{ color: 'var(--text-muted)', fontSize: '0.68rem' }}>Selling</div>
+                  <div style={{ fontWeight: 700 }}>₹{i.selling_price}</div>
+                </div>
+                <div>
+                  <div style={{ color: 'var(--text-muted)', fontSize: '0.68rem' }}>Total Cost</div>
+                  <div style={{ fontWeight: 700 }}>₹{i.total_internal_cost}</div>
+                </div>
+                <div>
+                  <div style={{ color: 'var(--text-muted)', fontSize: '0.68rem' }}>Profit</div>
+                  <div style={{ fontWeight: 700, color: '#047857' }}>₹{i.internal_profit}</div>
+                </div>
+              </div>
+
+              <button onClick={() => handleOpenEdit(i)} className="btn btn-outline btn-sm" style={{ width: '100%' }}>
+                <Edit3 size={13} />
+                <span>Edit Cost Breakdown</span>
+              </button>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Desktop Item Margin Breakdown Table */}
+      <div className="luxury-card desktop-only-table" style={{ overflowX: 'auto', marginBottom: '2rem' }}>
         <table className="data-table">
           <thead>
             <tr>

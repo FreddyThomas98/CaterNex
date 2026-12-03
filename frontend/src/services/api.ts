@@ -1,5 +1,5 @@
 import {
-  User, Category, MenuItem, Package, Addon, Client, CateringEvent,
+  User, Category, MenuItem, MenuGroup, Package, Addon, Client, CateringEvent,
   Quotation, CompanySettings, CostingOverview, Ingredient, LabourType,
   PackagingItem, OverheadRule, DashboardData, Tenant, Recipe, EventPurchaseList,
   CutleryMasterItem
@@ -8,7 +8,7 @@ import {
 const API_BASE = '/api';
 
 function getAuthHeaders(): Record<string, string> {
-  const token = localStorage.getItem('catering_token') || localStorage.getItem('bandco_token') || '1:ADMIN:catering';
+  const token = localStorage.getItem('catering_token') || '1:ADMIN:catering';
   const headers: Record<string, string> = {
     'Authorization': `Bearer ${token}`
   };
@@ -116,6 +116,37 @@ export const api = {
     request<MenuItem>(`/menu-items/${id}`, { method: 'PUT', body: JSON.stringify(item) }),
   deleteMenuItem: (id: number) =>
     request<{ success: boolean }>(`/menu-items/${id}`, { method: 'DELETE' }),
+
+  // Customizable Menu Groups
+  getMenuGroups: (activeOnly?: boolean) =>
+    request<MenuGroup[]>(`/menu-groups${activeOnly ? '?active_only=true' : ''}`),
+  createMenuGroup: (payload: {
+    name: string;
+    description?: string;
+    pricing_mode?: 'SUM_OF_DISHES' | 'FIXED_PRICE';
+    fixed_price?: number | null;
+    pricing_unit?: string;
+    display_order?: number;
+    is_active?: number;
+    menu_item_ids: number[];
+  }) =>
+    request<MenuGroup>('/menu-groups', { method: 'POST', body: JSON.stringify(payload) }),
+  updateMenuGroup: (
+    id: number,
+    payload: {
+      name: string;
+      description?: string;
+      pricing_mode?: 'SUM_OF_DISHES' | 'FIXED_PRICE';
+      fixed_price?: number | null;
+      pricing_unit?: string;
+      display_order?: number;
+      is_active?: number;
+      menu_item_ids: number[];
+    }
+  ) =>
+    request<MenuGroup>(`/menu-groups/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteMenuGroup: (id: number) =>
+    request<{ success: boolean; id: number }>(`/menu-groups/${id}`, { method: 'DELETE' }),
   
   // File Uploads
   uploadImage: async (file: File): Promise<{ url: string; filename: string }> => {

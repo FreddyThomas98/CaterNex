@@ -1,4 +1,4 @@
-# Multi-stage Docker build for B & Co Wedding Events and Caters
+# Multi-stage Docker build for CaterNex Enterprise Catering Platform
 
 # Stage 1: Build React Frontend
 FROM node:20-alpine AS frontend-builder

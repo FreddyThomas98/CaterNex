@@ -258,7 +258,8 @@ def generate_quotation_pdf(quotation_data: dict, company_settings: dict) -> byte
     categories_order = []
     items_by_cat = {}
     for item in items:
-        cat = item.get("category_snapshot") or item.get("category") or "Menu Selection"
+        group_name = item.get("menu_group_name")
+        cat = group_name if group_name else (item.get("category_snapshot") or item.get("category") or "Menu Selection")
         if cat not in items_by_cat:
             items_by_cat[cat] = []
             categories_order.append(cat)

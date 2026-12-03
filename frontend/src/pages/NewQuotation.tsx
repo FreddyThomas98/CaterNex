@@ -1,13 +1,38 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { MenuItem, Category, Client, CateringEvent, UserRole, CompanySettings, CutleryItem, CutleryMasterItem } from '../types';
+import {
+  MenuItem,
+  MenuGroup,
+  Category,
+  Client,
+  CateringEvent,
+  UserRole,
+  CompanySettings,
+  CutleryItem,
+  CutleryMasterItem
+} from '../types';
 import { api } from '../services/api';
-import { GuestCounter } from '../components/GuestCounter';
 import { FoodCard } from '../components/FoodCard';
 import { CategoryTabs } from '../components/CategoryTabs';
 import { QuotationReviewModal } from '../components/QuotationReviewModal';
 import {
-  Search, Plus, UserPlus, Check, X, FileText, Download, Sparkles,
-  RotateCcw, Utensils, Trash2, PlusCircle, RefreshCw, Layers, CheckSquare, Square
+  Search,
+  Plus,
+  UserPlus,
+  Check,
+  X,
+  Download,
+  Sparkles,
+  RotateCcw,
+  Utensils,
+  Trash2,
+  PlusCircle,
+  RefreshCw,
+  Layers,
+  FolderKanban,
+  ChevronDown,
+  ChevronUp,
+  SlidersHorizontal,
+  ShoppingBag
 } from 'lucide-react';
 
 export interface ProposalCutleryItem extends CutleryItem {
@@ -17,6 +42,12 @@ export interface ProposalCutleryItem extends CutleryItem {
   default_ratio?: number;
 }
 
+interface SelectedProposalItem {
+  item: MenuItem;
+  quantity: number;
+  menuGroupName?: string | null;
+}
+
 interface NewQuotationProps {
   userRole: UserRole;
   editQuotationId?: number | null;
@@ -24,9 +55,14 @@ interface NewQuotationProps {
   onResetEdit?: () => void;
 }
 
-export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotationId, onQuotationSaved, onResetEdit }) => {
+export const NewQuotation: React.FC<NewQuotationProps> = ({
+  editQuotationId,
+  onQuotationSaved,
+  onResetEdit
+}) => {
   const [categories, setCategories] = useState<Category[]>([]);
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
+  const [menuGroups, setMenuGroups] = useState<MenuGroup[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
   const [events, setEvents] = useState<CateringEvent[]>([]);
   const [settings, setSettings] = useState<CompanySettings | null>(null);
@@ -39,15 +75,25 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
   const [directClientAddress, setDirectClientAddress] = useState<string>('');
   const [editingEventId, setEditingEventId] = useState<number | null>(null);
 
-  const [guestCount, setGuestCount] = useState<number>(700);
-  const [selectedItems, setSelectedItems] = useState<{ [id: number]: { item: MenuItem; quantity: number } }>({});
+  const [guestCount, setGuestCount] = useState<number>(300);
+  const [selectedItems, setSelectedItems] = useState<{ [id: number]: SelectedProposalItem }>({});
   const [cutleryItems, setCutleryItems] = useState<ProposalCutleryItem[]>([]);
   const [discountType, setDiscountType] = useState<'PERCENTAGE' | 'FIXED'>('PERCENTAGE');
   const [discountValue, setDiscountValue] = useState<number>(0);
   const [taxPercentage, setTaxPercentage] = useState<number>(5.0);
 
-  // Tab: 'DISHES' | 'CUTLERY'
-  const [builderTab, setBuilderTab] = useState<'DISHES' | 'CUTLERY'>('DISHES');
+  // Builder Tab: 'GROUPS' | 'DISHES' | 'CUTLERY'
+  const [builderTab, setBuilderTab] = useState<'GROUPS' | 'DISHES' | 'CUTLERY'>('DISHES');
+  const [expandedGroupId, setExpandedGroupId] = useState<number | null>(null);
+  const [groupDraftSelection, setGroupDraftSelection] = useState<Record<number, number[]>>({});
+  const [groupSearch, setGroupSearch] = useState('');
+
+  // Collapsible details card (open on desktop, collapsed by default on mobile)
+  const [detailsOpen, setDetailsOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+  );
+  // Mobile bottom-sheet summary
+  const [mobileSummaryOpen, setMobileSummaryOpen] = useState(false);
 
   // Filters
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
@@ -62,7 +108,7 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
   const [createdQuotationId, setCreatedQuotationId] = useState<number | null>(null);
   const [createdQuotationNumber, setCreatedQuotationNumber] = useState<string>('QT-2026-000001');
 
-  // Proposal Event & Client Setup (Editable & Optional)
+  // Proposal Event & Client Setup
   const [proposalEventType, setProposalEventType] = useState<string>('');
   const [customEventType, setCustomEventType] = useState<string>('');
   const [proposalEventDate, setProposalEventDate] = useState<string>('');
@@ -73,26 +119,22 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
   const [clientName, setClientName] = useState('');
   const [clientPhone, setClientPhone] = useState('');
   const [clientAddress, setClientAddress] = useState('');
-  const [eventVenue, setEventVenue] = useState('');
-  const [eventType, setEventType] = useState('');
-  const [eventDate, setEventDate] = useState('');
 
   // New Cutlery Modal Form
   const [newCutleryName, setNewCutleryName] = useState('');
   const [newCutleryCat, setNewCutleryCat] = useState('Plates & Dinnerware');
-  const [newCutleryQty, setNewCutleryQty] = useState<number>(700);
+  const [newCutleryQty, setNewCutleryQty] = useState<number>(300);
   const [newCutleryUnitCost, setNewCutleryUnitCost] = useState<number>(5.0);
   const [newCutleryIncluded, setNewCutleryIncluded] = useState<number>(1);
 
-  // Ref to prevent reload thrashing when editing
   const quotationLoadedIdRef = useRef<number | null>(null);
 
-  // Helper to build cutlery from master
   const buildCutleryFromMaster = (masterList: CutleryMasterItem[], guests: number): ProposalCutleryItem[] => {
-    return masterList.map(m => {
-      const qty = m.calculation_type === 'PER_GUEST'
-        ? Math.ceil(guests * m.default_ratio)
-        : Math.ceil(m.default_ratio);
+    return masterList.map((m) => {
+      const qty =
+        m.calculation_type === 'PER_GUEST'
+          ? Math.ceil(guests * m.default_ratio)
+          : Math.ceil(m.default_ratio);
       const unitCost = m.default_unit_cost || 0;
       return {
         master_id: m.id,
@@ -112,13 +154,14 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const [cats, items, cls, evts, sett, cutMaster] = await Promise.all([
+        const [cats, items, cls, evts, sett, cutMaster, groups] = await Promise.all([
           api.getCategories(),
           api.getMenuItems({ active_only: true }),
           api.getClients(),
           api.getEvents(),
           api.getSettings(),
-          api.getCutleryMaster()
+          api.getCutleryMaster(),
+          api.getMenuGroups(true).catch(() => [] as MenuGroup[])
         ]);
         setCategories(cats);
         setMenuItems(items);
@@ -126,6 +169,11 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
         setEvents(evts);
         setSettings(sett);
         setCutleryMaster(cutMaster);
+        setMenuGroups(groups);
+
+        if (groups.length > 0 && !editQuotationId) {
+          setBuilderTab('GROUPS');
+        }
 
         if (!editQuotationId) {
           setSelectedClientId(null);
@@ -138,7 +186,7 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
           setCustomEventType('');
           setProposalEventDate('');
           setProposalEventVenue('');
-          setCutleryItems(buildCutleryFromMaster(cutMaster, 700));
+          setCutleryItems(buildCutleryFromMaster(cutMaster, 300));
         }
       } catch (err) {
         console.error('Error fetching data', err);
@@ -182,35 +230,42 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
         setDiscountValue(q.discount_value || 0);
         setTaxPercentage(q.tax_percentage !== undefined ? q.tax_percentage : 5.0);
 
-        // Map dishes
-        const itemMap: { [id: number]: { item: MenuItem; quantity: number } } = {};
+        const itemMap: { [id: number]: SelectedProposalItem } = {};
         if (q.items && q.items.length > 0) {
-          q.items.forEach(qi => {
-            const found = menuItems.find(m => m.id === qi.menu_item_id || m.name.toLowerCase() === qi.item_name_snapshot.toLowerCase());
-            const menuItem: MenuItem = found || {
-              id: qi.menu_item_id || Math.floor(Math.random() * 100000),
-              name: qi.item_name_snapshot,
-              category_name: qi.category_snapshot || 'Special Dishes',
-              service_type: (qi.service_type_snapshot as any) || 'STANDARD',
-              pricing_unit: (qi.pricing_unit_snapshot as any) || 'PER_PERSON',
-              selling_price: qi.selling_price_snapshot,
-              is_demo_price: 0,
-              is_seasonal: 0,
-              is_active: 1,
-              display_order: 0
-            };
+          q.items.forEach((qi) => {
+            const found = menuItems.find(
+              (m) =>
+                m.id === qi.menu_item_id ||
+                m.name.toLowerCase() === qi.item_name_snapshot.toLowerCase()
+            );
+            const menuItem: MenuItem = found
+              ? { ...found, selling_price: qi.selling_price_snapshot }
+              : {
+                  id: qi.menu_item_id || Math.floor(Math.random() * 100000),
+                  name: qi.item_name_snapshot,
+                  category_name: qi.category_snapshot || 'Menu Selection',
+                  service_type: (qi.service_type_snapshot as any) || 'STANDARD',
+                  pricing_unit: (qi.pricing_unit_snapshot as any) || 'PER_PERSON',
+                  selling_price: qi.selling_price_snapshot,
+                  is_demo_price: 0,
+                  is_seasonal: 0,
+                  is_active: 1,
+                  display_order: 0
+                };
             itemMap[menuItem.id] = {
               item: menuItem,
-              quantity: qi.quantity || 1
+              quantity: qi.quantity || 1,
+              menuGroupName: qi.menu_group_name || null
             };
           });
         }
         setSelectedItems(itemMap);
 
-        // Map cutlery: merge saved proposal cutlery with catalog items
         if (q.cutlery && q.cutlery.length > 0) {
-          const savedMap = new Map<string, CutleryItem>(q.cutlery.map(c => [c.cutlery_name.toLowerCase(), c]));
-          const merged: ProposalCutleryItem[] = cutleryMaster.map(m => {
+          const savedMap = new Map<string, CutleryItem>(
+            q.cutlery.map((c) => [c.cutlery_name.toLowerCase(), c])
+          );
+          const merged: ProposalCutleryItem[] = cutleryMaster.map((m) => {
             const saved = savedMap.get(m.name.toLowerCase());
             if (saved) {
               savedMap.delete(m.name.toLowerCase());
@@ -222,7 +277,10 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
                 is_selected: true
               };
             } else {
-              const qty = m.calculation_type === 'PER_GUEST' ? Math.ceil(gCount * m.default_ratio) : Math.ceil(m.default_ratio);
+              const qty =
+                m.calculation_type === 'PER_GUEST'
+                  ? Math.ceil(gCount * m.default_ratio)
+                  : Math.ceil(m.default_ratio);
               return {
                 master_id: m.id,
                 cutlery_name: m.name,
@@ -237,12 +295,8 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
               };
             }
           });
-          // Any additional items in proposal that were custom
-          savedMap.forEach(saved => {
-            merged.push({
-              ...saved,
-              is_selected: true
-            });
+          savedMap.forEach((saved) => {
+            merged.push({ ...saved, is_selected: true });
           });
           setCutleryItems(merged);
         } else if (cutleryMaster.length > 0) {
@@ -253,26 +307,23 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
       }
     };
     loadEditingQuotation();
-  }, [editingQuotationId, cutleryMaster.length]);
+  }, [editingQuotationId, cutleryMaster.length, menuItems.length]);
 
-  // Synchronize cutlery quantities with guest count
   const handleResyncCutlery = (newCount: number) => {
-    setCutleryItems(prev => {
-      return prev.map(item => {
-        const master = cutleryMaster.find(m => m.id === item.master_id || m.name.toLowerCase() === item.cutlery_name.toLowerCase());
+    setCutleryItems((prev) =>
+      prev.map((item) => {
+        const master = cutleryMaster.find(
+          (m) => m.id === item.master_id || m.name.toLowerCase() === item.cutlery_name.toLowerCase()
+        );
         const calcType = item.calculation_type || master?.calculation_type || 'PER_GUEST';
         const ratio = item.default_ratio || master?.default_ratio || 1.0;
         if (calcType === 'PER_GUEST') {
           const qty = Math.ceil(newCount * ratio);
-          return {
-            ...item,
-            quantity: qty,
-            total_cost: Math.round(qty * item.unit_cost)
-          };
+          return { ...item, quantity: qty, total_cost: Math.round(qty * item.unit_cost) };
         }
         return item;
-      });
-    });
+      })
+    );
   };
 
   const handleStartFromScratch = () => {
@@ -295,33 +346,23 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
     if (onResetEdit) onResetEdit();
   };
 
-  const activeClient = clients.find(c => c.id === selectedClientId) || null;
-  const activeEvent = events.find(e => e.client_id === selectedClientId) || null;
+  const activeClient = clients.find((c) => c.id === selectedClientId) || null;
+  const activeEvent = events.find((e) => e.client_id === selectedClientId) || null;
 
-  const handleClientChange = (clientIdStr: string) => {
-    if (!clientIdStr) {
-      setSelectedClientId(null);
-      return;
-    }
-    const cid = parseInt(clientIdStr);
-    setSelectedClientId(cid);
-  };
-
-  const effectiveEventType = proposalEventType === 'Custom' 
-    ? customEventType 
-    : proposalEventType;
+  const effectiveEventType = proposalEventType === 'Custom' ? customEventType : proposalEventType;
   const effectiveEventDate = proposalEventDate;
   const effectiveVenue = proposalEventVenue;
 
   const handleToggleItem = (item: MenuItem) => {
-    setSelectedItems(prev => {
+    setSelectedItems((prev) => {
       const copy = { ...prev };
       if (copy[item.id]) {
         delete copy[item.id];
       } else {
         copy[item.id] = {
           item,
-          quantity: item.pricing_unit === 'PER_KG' ? 10 : 1
+          quantity: item.pricing_unit === 'PER_KG' ? 10 : 1,
+          menuGroupName: null
         };
       }
       return copy;
@@ -329,24 +370,105 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
   };
 
   const handleRemoveItem = (itemId: number) => {
-    setSelectedItems(prev => {
+    setSelectedItems((prev) => {
       const copy = { ...prev };
       delete copy[itemId];
       return copy;
     });
   };
 
+  // Add a Menu Group (full or customized subset of dishes)
+  const handleAddMenuGroup = (group: MenuGroup, subsetIds?: number[]) => {
+    const targetDishes = subsetIds
+      ? group.items.filter((it) => subsetIds.includes(it.id))
+      : group.items;
+
+    if (targetDishes.length === 0) return;
+
+    // If FIXED_PRICE and full group selected, proportionally adjust dish prices so their sum matches fixed_price
+    const useFixedPrice =
+      group.pricing_mode === 'FIXED_PRICE' &&
+      group.fixed_price != null &&
+      group.fixed_price > 0 &&
+      targetDishes.length === group.items.length;
+
+    const rawSum = targetDishes.reduce((s, d) => s + (d.selling_price || 0), 0);
+
+    setSelectedItems((prev) => {
+      const next = { ...prev };
+      let allocated = 0;
+      targetDishes.forEach((dish, idx) => {
+        let adjustedPrice = dish.selling_price || 0;
+        if (useFixedPrice && group.fixed_price != null) {
+          if (idx === targetDishes.length - 1) {
+            adjustedPrice = Math.max(0, Math.round((group.fixed_price - allocated) * 100) / 100);
+          } else {
+            const share =
+              rawSum > 0
+                ? ((dish.selling_price || 0) / rawSum) * group.fixed_price
+                : group.fixed_price / targetDishes.length;
+            adjustedPrice = Math.round(share * 100) / 100;
+            allocated += adjustedPrice;
+          }
+        }
+        next[dish.id] = {
+          item: { ...dish, selling_price: adjustedPrice },
+          quantity: dish.pricing_unit === 'PER_KG' ? 10 : 1,
+          menuGroupName: group.name
+        };
+      });
+      return next;
+    });
+
+    if (expandedGroupId === group.id) {
+      setExpandedGroupId(null);
+    }
+  };
+
+  const handleRemoveMenuGroup = (group: MenuGroup) => {
+    setSelectedItems((prev) => {
+      const next = { ...prev };
+      group.items.forEach((dish) => {
+        delete next[dish.id];
+      });
+      return next;
+    });
+  };
+
+  const toggleExpandCustomizeGroup = (group: MenuGroup) => {
+    if (expandedGroupId === group.id) {
+      setExpandedGroupId(null);
+      return;
+    }
+    setGroupDraftSelection((prev) => ({
+      ...prev,
+      [group.id]: prev[group.id] || group.items.map((i) => i.id)
+    }));
+    setExpandedGroupId(group.id);
+  };
+
+  const toggleDraftDishInGroup = (groupId: number, dishId: number) => {
+    setGroupDraftSelection((prev) => {
+      const current = prev[groupId] || [];
+      const updated = current.includes(dishId)
+        ? current.filter((x) => x !== dishId)
+        : [...current, dishId];
+      return { ...prev, [groupId]: updated };
+    });
+  };
+
   // Cutlery Handlers
   const handleToggleCutlerySelected = (index: number) => {
-    setCutleryItems(prev => {
+    setCutleryItems((prev) => {
       const updated = [...prev];
       const row = { ...updated[index] };
       const nextSelected = !row.is_selected;
       row.is_selected = nextSelected;
       if (nextSelected && (!row.quantity || row.quantity === 0)) {
-        const qty = row.calculation_type === 'PER_GUEST'
-          ? Math.ceil(guestCount * (row.default_ratio || 1.0))
-          : Math.ceil(row.default_ratio || 1.0);
+        const qty =
+          row.calculation_type === 'PER_GUEST'
+            ? Math.ceil(guestCount * (row.default_ratio || 1.0))
+            : Math.ceil(row.default_ratio || 1.0);
         row.quantity = qty;
         row.total_cost = Math.round(qty * (row.unit_cost || 0));
       }
@@ -356,7 +478,7 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
   };
 
   const handleSelectAllCutlery = (selectAll: boolean) => {
-    setCutleryItems(prev => prev.map(c => ({ ...c, is_selected: selectAll })));
+    setCutleryItems((prev) => prev.map((c) => ({ ...c, is_selected: selectAll })));
   };
 
   const handleCutleryQtyChange = (index: number, qty: number) => {
@@ -393,7 +515,7 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
   };
 
   const handleRemoveCutleryItem = (index: number) => {
-    setCutleryItems(prev => prev.filter((_, i) => i !== index));
+    setCutleryItems((prev) => prev.filter((_, i) => i !== index));
   };
 
   const handleAddCustomCutlery = () => {
@@ -411,7 +533,7 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
       is_included: newCutleryIncluded,
       is_selected: true
     };
-    setCutleryItems(prev => [newItem, ...prev]);
+    setCutleryItems((prev) => [newItem, ...prev]);
     setNewCutleryName('');
     setIsAddCutleryModalOpen(false);
   };
@@ -429,13 +551,14 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
       bulkItemsSum += price * quantity;
     }
   });
+  perPersonSum = Math.round(perPersonSum * 100) / 100;
 
-  // Calculate unbundled / extra cutlery charges and total inventory costs
   let cutleryExtraCharge = 0;
   let cutleryTotalCost = 0;
-  cutleryItems.forEach(c => {
+  cutleryItems.forEach((c) => {
     if (c.is_selected) {
-      const lineCost = (c.total_cost && c.total_cost > 0) ? c.total_cost : (c.unit_cost * c.quantity);
+      const lineCost =
+        c.total_cost && c.total_cost > 0 ? c.total_cost : c.unit_cost * c.quantity;
       cutleryTotalCost += lineCost;
       if (c.is_included === 0) {
         cutleryExtraCharge += lineCost;
@@ -443,7 +566,7 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
     }
   });
 
-  const subtotal = (perPersonSum * guestCount) + bulkItemsSum + cutleryExtraCharge;
+  const subtotal = Math.round(perPersonSum * guestCount + bulkItemsSum + cutleryExtraCharge);
   let discountAmount = 0;
   if (discountType === 'PERCENTAGE') {
     discountAmount = Math.round((subtotal * discountValue) / 100.0);
@@ -455,10 +578,9 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
   const taxAmount = Math.round((taxableAmount * taxPercentage) / 100.0);
   const grandTotal = taxableAmount + taxAmount;
 
-  // Filter items (hide empty categories from CategoryTabs!)
-  const activeCategories = categories.filter(c => menuItems.some(m => m.category_id === c.id));
+  const activeCategories = categories.filter((c) => menuItems.some((m) => m.category_id === c.id));
 
-  const filteredItems = menuItems.filter(item => {
+  const filteredItems = menuItems.filter((item) => {
     if (selectedCategoryId && item.category_id !== selectedCategoryId) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
@@ -467,17 +589,22 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
     return true;
   });
 
-  const handleSaveQuotation = async () => {
-    if (selectedItemsArray.length === 0) {
-      alert('Please select at least one menu item to build a quotation');
-      return;
-    }
+  const filteredMenuGroups = menuGroups.filter((g) => {
+    const q = groupSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      g.name.toLowerCase().includes(q) ||
+      (g.description || '').toLowerCase().includes(q) ||
+      g.items.some((i) => i.name.toLowerCase().includes(q))
+    );
+  });
 
-    setIsSaving(true);
-    const itemsPayload = selectedItemsArray.map(({ item, quantity }) => ({
+  const buildPayload = (fallbackClientName: string) => {
+    const itemsPayload = selectedItemsArray.map(({ item, quantity, menuGroupName }) => ({
       menu_item_id: item.id,
       item_name: item.name,
       category: item.category_name,
+      menu_group_name: menuGroupName || null,
       service_type: item.service_type,
       pricing_unit: item.pricing_unit,
       selling_price: item.selling_price || 0,
@@ -485,8 +612,8 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
     }));
 
     const cutleryPayload = cutleryItems
-      .filter(c => c.is_selected)
-      .map(c => ({
+      .filter((c) => c.is_selected)
+      .map((c) => ({
         cutlery_name: c.cutlery_name,
         category: c.category,
         quantity: c.quantity,
@@ -496,18 +623,14 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
         notes: c.notes || ''
       }));
 
-    const finalClientName = activeClient?.name || directClientName.trim() || 'Walk-in Client';
-    const finalClientPhone = activeClient?.phone || directClientPhone.trim() || '';
-    const finalClientAddress = activeClient?.address || directClientAddress.trim() || '';
-
-    const payload = {
+    return {
       client_id: selectedClientId || undefined,
-      client_name: finalClientName,
-      client_phone: finalClientPhone,
-      client_address: finalClientAddress,
+      client_name: activeClient?.name || directClientName.trim() || fallbackClientName,
+      client_phone: activeClient?.phone || directClientPhone.trim() || '',
+      client_address: activeClient?.address || directClientAddress.trim() || '',
       event_id: editingEventId || undefined,
       event_type: effectiveEventType || 'Catering Event',
-      event_date: effectiveEventDate || '2026-10-25',
+      event_date: effectiveEventDate || new Date().toISOString().slice(0, 10),
       venue: effectiveVenue || 'Venue Pending',
       guest_count: guestCount,
       items: itemsPayload,
@@ -516,22 +639,32 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
       discount_type: discountType,
       discount_value: discountValue,
       tax_percentage: taxPercentage,
-      special_notes: 'Created via Digital Proposal Builder',
+      special_notes: 'Created via CaterNex Proposal Builder',
       created_by: 'Catering Representative'
     };
+  };
 
+  const handleSaveQuotation = async () => {
+    if (selectedItemsArray.length === 0) {
+      alert('Please select at least one dish or menu group first.');
+      return;
+    }
+    setIsSaving(true);
     try {
+      const payload = buildPayload('Walk-in Client');
       if (editingQuotationId) {
         const res = await api.updateQuotation(editingQuotationId, payload);
         setCreatedQuotationId(res.id);
         setCreatedQuotationNumber(res.quotation_number);
-        alert(`Proposal ${res.quotation_number} updated successfully!`);
+        setMobileSummaryOpen(false);
+        alert(`Proposal ${res.quotation_number} updated!`);
         if (onQuotationSaved) onQuotationSaved(res.id);
       } else {
         const res = await api.createQuotation(payload);
         setCreatedQuotationId(res.id);
         setCreatedQuotationNumber(res.quotation_number);
-        alert(`Quotation ${res.quotation_number} saved successfully!`);
+        setMobileSummaryOpen(false);
+        alert(`Proposal ${res.quotation_number} saved!`);
         if (onQuotationSaved) onQuotationSaved(res.id);
       }
     } catch (err: any) {
@@ -550,60 +683,14 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
       await api.downloadQuotationPdf(createdQuotationId, `${createdQuotationNumber}.pdf`);
       return;
     }
-
     if (selectedItemsArray.length === 0) {
-      alert('Please select at least one menu item before generating a proposal PDF');
+      alert('Select at least one dish before downloading a PDF.');
       return;
     }
 
     setIsGeneratingPdf(true);
     try {
-      const itemsPayload = selectedItemsArray.map(({ item, quantity }) => ({
-        menu_item_id: item.id,
-        item_name: item.name,
-        category: item.category_name,
-        service_type: item.service_type,
-        pricing_unit: item.pricing_unit,
-        selling_price: item.selling_price || 0,
-        quantity
-      }));
-
-      const cutleryPayload = cutleryItems
-        .filter(c => c.is_selected)
-        .map(c => ({
-          cutlery_name: c.cutlery_name,
-          category: c.category,
-          quantity: c.quantity,
-          unit_cost: c.unit_cost,
-          total_cost: c.total_cost,
-          is_included: c.is_included
-        }));
-
-      const finalClientName = activeClient?.name || directClientName.trim() || 'Esteemed Client';
-      const finalClientPhone = activeClient?.phone || directClientPhone.trim() || '';
-      const finalClientAddress = activeClient?.address || directClientAddress.trim() || '';
-
-      const payload = {
-        client_id: selectedClientId || undefined,
-        client_name: finalClientName,
-        client_phone: finalClientPhone,
-        client_address: finalClientAddress,
-        event_id: editingEventId || undefined,
-        event_type: effectiveEventType || 'Catering Event',
-        event_date: effectiveEventDate || '2026-10-25',
-        venue: effectiveVenue || 'Venue Pending',
-        guest_count: guestCount,
-        items: itemsPayload,
-        addons: [],
-        cutlery: cutleryPayload,
-        discount_type: discountType,
-        discount_value: discountValue,
-        tax_percentage: taxPercentage,
-        special_notes: 'Created via Digital Proposal Builder',
-        created_by: 'Catering Representative'
-      };
-
-      const res = await api.createQuotation(payload);
+      const res = await api.createQuotation(buildPayload('Esteemed Client'));
       setCreatedQuotationId(res.id);
       setCreatedQuotationNumber(res.quotation_number);
       await api.downloadQuotationPdf(res.id, `${res.quotation_number}.pdf`);
@@ -614,427 +701,911 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
     }
   };
 
-  return (
-    <div className="page-wrapper" style={{ maxWidth: '1280px' }}>
-      {/* Page Header */}
-      <div style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        flexWrap: 'wrap',
-        gap: '1rem',
-        marginBottom: '1.25rem'
-      }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <h1 style={{ fontSize: '1.85rem', lineHeight: 1.15 }}>
-              {editingQuotationId ? `Edit Proposal #${createdQuotationNumber}` : 'Create New Proposal'}
-            </h1>
-            {editingQuotationId && (
-              <span className="badge badge-gold" style={{ fontSize: '0.75rem' }}>Editing Mode</span>
-            )}
-          </div>
-          <p style={{ fontSize: '0.8125rem', color: 'var(--text-muted)' }}>
-            Curate event delicacies, specify guest counts, allocate tableware & cutlery, and generate instant client quotes.
-          </p>
-        </div>
+  // Group selected items by menuGroupName for neat summary display
+  const summaryBuckets = selectedItemsArray.reduce<Record<string, SelectedProposalItem[]>>(
+    (acc, entry) => {
+      const key = entry.menuGroupName || 'Individual Dishes';
+      if (!acc[key]) acc[key] = [];
+      acc[key].push(entry);
+      return acc;
+    },
+    {}
+  );
 
-        <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+  const renderSummaryBody = () => (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.8rem' }}>
+      {/* Header row */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div>
+          <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-main)' }}>
+            Quotation Summary
+          </h3>
+          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+            {activeClient?.name || directClientName || 'Walk-in Client'} • {guestCount} guests
+          </div>
+        </div>
+        {selectedItemsArray.length > 0 && (
           <button
             type="button"
-            onClick={() => setIsReviewOpen(true)}
-            className="btn btn-gold btn-sm"
-            style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}
+            onClick={() => setSelectedItems({})}
+            style={{
+              border: 'none',
+              background: 'none',
+              fontSize: '0.75rem',
+              color: '#DC2626',
+              cursor: 'pointer',
+              fontWeight: 600
+            }}
           >
-            <Sparkles size={15} />
-            Preview Proposal Flyer
+            Clear All
           </button>
+        )}
+      </div>
+
+      {/* Selected Items */}
+      <div style={{ maxHeight: '240px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+        {selectedItemsArray.length === 0 ? (
+          <div style={{
+            padding: '1.25rem 0.75rem',
+            textAlign: 'center',
+            color: 'var(--text-muted)',
+            fontSize: '0.8125rem',
+            backgroundColor: '#F8FAFC',
+            borderRadius: 'var(--radius-md)',
+            border: '1px dashed var(--border-medium)'
+          }}>
+            Add a Menu Group or tap dishes to build your proposal.
+          </div>
+        ) : (
+          Object.entries(summaryBuckets).map(([bucketName, entries]) => (
+            <div key={bucketName} style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+              {bucketName !== 'Individual Dishes' && (
+                <div style={{
+                  fontSize: '0.68rem',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.05em',
+                  color: 'var(--brand-gold)',
+                  paddingLeft: '0.2rem'
+                }}>
+                  {bucketName} ({entries.length})
+                </div>
+              )}
+              {entries.map(({ item, quantity }) => (
+                <div
+                  key={item.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '0.45rem 0.65rem',
+                    backgroundColor: '#F8FAFC',
+                    borderRadius: 'var(--radius-sm)',
+                    fontSize: '0.82rem',
+                    gap: '0.5rem'
+                  }}
+                >
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ fontWeight: 600, color: 'var(--text-main)' }}>{item.name}</span>
+                    {item.pricing_unit !== 'PER_PERSON' && (
+                      <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginLeft: '0.3rem' }}>
+                        × {quantity} {item.pricing_unit.replace('PER_', '')}
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexShrink: 0 }}>
+                    <span style={{ fontWeight: 700, color: 'var(--text-main)' }} className="tabular-nums">
+                      ₹{item.selling_price}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveItem(item.id)}
+                      style={{
+                        border: 'none',
+                        background: 'none',
+                        cursor: 'pointer',
+                        color: 'var(--text-muted)',
+                        display: 'flex',
+                        padding: '0.15rem'
+                      }}
+                      aria-label={`Remove ${item.name}`}
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Per Person Rate */}
+      <div style={{
+        backgroundColor: '#F8FAFC',
+        padding: '0.65rem 0.85rem',
+        borderRadius: 'var(--radius-md)',
+        border: '1px solid var(--border-subtle)',
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center'
+      }}>
+        <div>
+          <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+            Per Person Rate
+          </div>
+          <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
+            {selectedItemsArray.filter((i) => i.item.pricing_unit === 'PER_PERSON' || i.item.pricing_unit === 'PER_PLATE').length} items
+          </div>
+        </div>
+        <div style={{ fontFamily: 'var(--font-serif)', fontSize: '1.2rem', fontWeight: 700 }} className="tabular-nums">
+          ₹{perPersonSum.toLocaleString()}
         </div>
       </div>
 
-      {/* Top Banner: Event Occasion, Venue & Headcount */}
+      {/* Discount Controls */}
       <div style={{
-        backgroundColor: '#FFFFFF',
-        borderRadius: 'var(--radius-lg)',
+        backgroundColor: '#F8FAFC',
         border: '1px solid var(--border-subtle)',
-        padding: '1.25rem 1.5rem',
-        marginBottom: '1.5rem',
-        boxShadow: 'var(--shadow-sm)',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '1rem'
+        borderRadius: 'var(--radius-md)',
+        padding: '0.65rem 0.75rem'
       }}>
-        {/* Row 1: Event / Occasion Setup & Reset */}
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '1rem',
-          borderBottom: '1px solid var(--border-subtle)',
-          paddingBottom: '0.85rem'
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', flex: '1 1 500px' }}>
-            {/* Event Type */}
-            <div>
-              <div style={{ fontSize: '0.6875rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                Occasion / Event (Optional)
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginTop: '0.25rem' }}>
-                <select
-                  value={proposalEventType}
-                  onChange={(e) => setProposalEventType(e.target.value)}
-                  style={{
-                    padding: '0.45rem 0.65rem',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--border-medium)',
-                    backgroundColor: '#FFFFFF',
-                    fontWeight: 600,
-                    color: proposalEventType ? 'var(--brand-emerald)' : 'var(--text-muted)',
-                    fontSize: '0.8125rem',
-                    outline: 'none',
-                    minWidth: '190px'
-                  }}
-                >
-                  <option value="">-- Choose Event (Optional) --</option>
-                  <option value="Engagement">Engagement Ceremony</option>
-                  <option value="Wedding">Wedding Feast / Muhurtham</option>
-                  <option value="Wedding Reception">Wedding Reception</option>
-                  <option value="Birthday Celebration">Birthday Celebration</option>
-                  <option value="Corporate Gala">Corporate Gala</option>
-                  <option value="Private Feast">Private Dinner / Feast</option>
-                  <option value="Custom">Custom Occasion...</option>
-                </select>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem' }}>
+          <span style={{ fontSize: '0.75rem', fontWeight: 700 }}>Discount</span>
+          {discountValue > 0 && (
+            <button
+              type="button"
+              onClick={() => setDiscountValue(0)}
+              style={{ border: 'none', background: 'none', color: '#DC2626', fontSize: '0.72rem', fontWeight: 600, cursor: 'pointer' }}
+            >
+              Clear
+            </button>
+          )}
+        </div>
 
-                {proposalEventType === 'Custom' && (
-                  <input
-                    type="text"
-                    placeholder="Occasion name..."
-                    value={customEventType}
-                    onChange={(e) => setCustomEventType(e.target.value)}
-                    style={{
-                      padding: '0.45rem 0.65rem',
-                      borderRadius: 'var(--radius-sm)',
-                      border: '1px solid var(--border-medium)',
-                      fontSize: '0.8125rem',
-                      width: '150px',
-                      outline: 'none'
-                    }}
-                  />
-                )}
-              </div>
-            </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.35rem', marginBottom: '0.45rem' }}>
+          <button
+            type="button"
+            onClick={() => {
+              setDiscountType('PERCENTAGE');
+              if (discountType === 'FIXED' && discountValue > 100) setDiscountValue(5);
+            }}
+            style={{
+              padding: '0.35rem',
+              fontSize: '0.74rem',
+              fontWeight: 600,
+              borderRadius: '6px',
+              border: '1px solid',
+              cursor: 'pointer',
+              backgroundColor: discountType === 'PERCENTAGE' ? '#0F172A' : '#FFFFFF',
+              color: discountType === 'PERCENTAGE' ? '#FFFFFF' : '#475569',
+              borderColor: discountType === 'PERCENTAGE' ? '#0F172A' : '#CBD5E1'
+            }}
+          >
+            % Percent
+          </button>
+          <button
+            type="button"
+            onClick={() => setDiscountType('FIXED')}
+            style={{
+              padding: '0.35rem',
+              fontSize: '0.74rem',
+              fontWeight: 600,
+              borderRadius: '6px',
+              border: '1px solid',
+              cursor: 'pointer',
+              backgroundColor: discountType === 'FIXED' ? '#0F172A' : '#FFFFFF',
+              color: discountType === 'FIXED' ? '#FFFFFF' : '#475569',
+              borderColor: discountType === 'FIXED' ? '#0F172A' : '#CBD5E1'
+            }}
+          >
+            ₹ Amount
+          </button>
+        </div>
 
-            {/* Event Date */}
-            <div>
-              <div style={{ fontSize: '0.6875rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                Event Date (Optional)
-              </div>
-              <input
-                type="date"
-                value={proposalEventDate}
-                onChange={(e) => setProposalEventDate(e.target.value)}
-                style={{
-                  marginTop: '0.25rem',
-                  padding: '0.42rem 0.65rem',
-                  borderRadius: 'var(--radius-sm)',
-                  border: '1px solid var(--border-medium)',
-                  fontSize: '0.8125rem',
-                  outline: 'none',
-                  color: 'var(--text-main)',
-                  fontWeight: 500
-                }}
-              />
-            </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <input
+            type="number"
+            min={0}
+            max={discountType === 'PERCENTAGE' ? 100 : subtotal}
+            value={discountValue || ''}
+            placeholder={discountType === 'PERCENTAGE' ? 'e.g. 5' : 'e.g. 2000'}
+            onChange={(e) => {
+              const val = parseFloat(e.target.value) || 0;
+              setDiscountValue(
+                discountType === 'PERCENTAGE'
+                  ? Math.min(100, Math.max(0, val))
+                  : Math.min(subtotal, Math.max(0, val))
+              );
+            }}
+            className="form-control"
+            style={{ minHeight: '36px', padding: '0.35rem 0.65rem' }}
+          />
+          {discountAmount > 0 && (
+            <span style={{
+              fontSize: '0.76rem',
+              fontWeight: 700,
+              color: '#047857',
+              backgroundColor: '#ECFDF5',
+              padding: '0.3rem 0.5rem',
+              borderRadius: '6px',
+              whiteSpace: 'nowrap'
+            }}>
+              -₹{discountAmount.toLocaleString()}
+            </span>
+          )}
+        </div>
+      </div>
 
-            {/* Venue */}
-            <div style={{ flex: '1 1 200px' }}>
-              <div style={{ fontSize: '0.6875rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                Venue / Hall (Optional)
-              </div>
-              <input
-                type="text"
-                placeholder="e.g. Grand Ballroom, Royal Convention Center"
-                value={proposalEventVenue}
-                onChange={(e) => setProposalEventVenue(e.target.value)}
-                style={{
-                  marginTop: '0.25rem',
-                  padding: '0.42rem 0.65rem',
-                  borderRadius: 'var(--radius-sm)',
-                  border: '1px solid var(--border-medium)',
-                  fontSize: '0.8125rem',
-                  outline: 'none',
-                  width: '100%',
-                  fontWeight: 500
-                }}
-              />
-            </div>
+      {/* Totals Breakdown */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+          <span>Subtotal</span>
+          <span style={{ fontWeight: 600, color: 'var(--text-main)' }} className="tabular-nums">
+            ₹{subtotal.toLocaleString()}
+          </span>
+        </div>
+        {cutleryExtraCharge > 0 && (
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span>Extra Cutlery</span>
+            <span style={{ fontWeight: 600 }}>+₹{cutleryExtraCharge.toLocaleString()}</span>
           </div>
+        )}
+        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+          <span>GST ({taxPercentage}%)</span>
+          <span style={{ fontWeight: 600 }} className="tabular-nums">
+            ₹{taxAmount.toLocaleString()}
+          </span>
+        </div>
+      </div>
 
+      {/* Grand Total */}
+      <div style={{
+        backgroundColor: '#0F172A',
+        color: '#FFFFFF',
+        padding: '0.85rem 1rem',
+        borderRadius: 'var(--radius-md)',
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center'
+      }}>
+        <div>
+          <div style={{ fontSize: '0.68rem', color: '#94A3B8', fontWeight: 600, textTransform: 'uppercase' }}>
+            Grand Total
+          </div>
+          <div style={{ fontSize: '0.72rem', color: '#CBD5E1' }}>All inclusive</div>
+        </div>
+        <div style={{ fontFamily: 'var(--font-serif)', fontSize: '1.35rem', fontWeight: 700 }} className="tabular-nums">
+          ₹{grandTotal.toLocaleString()}
+        </div>
+      </div>
+
+      {/* Action Buttons */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+        <button
+          type="button"
+          onClick={handleSaveQuotation}
+          disabled={isSaving || selectedItemsArray.length === 0}
+          className="btn btn-primary"
+          style={{ width: '100%' }}
+        >
+          <Check size={16} />
+          <span>
+            {isSaving
+              ? editingQuotationId
+                ? 'Updating...'
+                : 'Saving...'
+              : editingQuotationId
+              ? 'Update Proposal'
+              : 'Save Proposal'}
+          </span>
+        </button>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.45rem' }}>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileSummaryOpen(false);
+              setIsReviewOpen(true);
+            }}
+            className="btn btn-outline btn-sm"
+            style={{ width: '100%' }}
+          >
+            <Sparkles size={14} />
+            <span>Preview</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadPDF}
+            disabled={isGeneratingPdf || selectedItemsArray.length === 0}
+            className="btn btn-outline btn-sm"
+            style={{ width: '100%' }}
+          >
+            <Download size={14} />
+            <span>{isGeneratingPdf ? 'PDF...' : 'PDF'}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="page-wrapper" style={{ paddingBottom: 'calc(var(--mobile-nav-height) + 5.5rem)' }}>
+      {/* Header */}
+      <div className="page-header">
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <h1 className="page-title">
+              {editingQuotationId ? `Edit #${createdQuotationNumber}` : 'New Proposal'}
+            </h1>
+            {editingQuotationId && <span className="badge badge-gold">Editing</span>}
+          </div>
+          <p className="page-subtitle">
+            Pick Menu Groups or individual dishes, set guests, and share a PDF quote.
+          </p>
+        </div>
+
+        <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
           <button
             type="button"
             onClick={handleStartFromScratch}
             className="btn btn-outline btn-sm"
-            style={{
-              borderColor: 'var(--brand-gold)',
-              color: 'var(--brand-emerald)',
-              fontWeight: 600,
-              padding: '0.45rem 0.75rem',
-              whiteSpace: 'nowrap'
-            }}
-            title="Clear all selections, event, and client to start fresh"
+            title="Clear selections and start fresh"
           >
-            <RotateCcw size={14} color="var(--brand-gold)" />
-            Start from Scratch
+            <RotateCcw size={14} />
+            <span>Reset</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsReviewOpen(true)}
+            className="btn btn-primary btn-sm"
+          >
+            <Sparkles size={14} />
+            <span>Preview</span>
           </button>
         </div>
+      </div>
 
-        {/* Row 2: Client Selection & Headcount Stepper */}
+      {/* Compact Guest Count & Collapsible Event/Client Card */}
+      <div className="luxury-card" style={{ padding: '0.9rem 1rem', marginBottom: '1rem' }}>
+        {/* Always-Visible Guest Count Bar */}
         <div style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           flexWrap: 'wrap',
-          gap: '1.25rem'
+          gap: '0.75rem'
         }}>
-          {/* Client Selection */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
-            <div>
-              <div style={{ fontSize: '0.6875rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                Client Particulars (Optional)
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+              Guests
+            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  const nc = Math.max(10, guestCount - 25);
+                  setGuestCount(nc);
+                  handleResyncCutlery(nc);
+                }}
+                className="btn btn-outline btn-sm"
+                style={{ width: '34px', height: '34px', padding: 0, borderRadius: '50%' }}
+              >
+                −
+              </button>
+              <input
+                type="number"
+                min={1}
+                value={guestCount}
+                onChange={(e) => {
+                  const nc = Math.max(1, parseInt(e.target.value) || 1);
+                  setGuestCount(nc);
+                  handleResyncCutlery(nc);
+                }}
+                className="form-control tabular-nums"
+                style={{
+                  width: '78px',
+                  minHeight: '34px',
+                  padding: '0.25rem 0.4rem',
+                  textAlign: 'center',
+                  fontWeight: 700
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const nc = guestCount + 25;
+                  setGuestCount(nc);
+                  handleResyncCutlery(nc);
+                }}
+                className="btn btn-outline btn-sm"
+                style={{ width: '34px', height: '34px', padding: 0, borderRadius: '50%' }}
+              >
+                +
+              </button>
+            </div>
+          </div>
+
+          <div className="scroll-x-pills" style={{ maxWidth: '100%' }}>
+            {[100, 250, 500, 700, 1000].map((c) => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => {
+                  setGuestCount(c);
+                  handleResyncCutlery(c);
+                }}
+                className={`cat-pill ${guestCount === c ? 'active' : ''}`}
+                style={{ padding: '0.25rem 0.65rem', minHeight: '30px', fontSize: '0.75rem' }}
+              >
+                {c}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Collapsible Client & Event Setup Toggle */}
+        <div style={{ marginTop: '0.75rem', paddingTop: '0.7rem', borderTop: '1px solid var(--border-subtle)' }}>
+          <button
+            type="button"
+            onClick={() => setDetailsOpen((o) => !o)}
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.5rem',
+              border: 'none',
+              background: 'none',
+              cursor: 'pointer',
+              padding: '0.15rem 0',
+              textAlign: 'left'
+            }}
+          >
+            <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <span style={{ color: 'var(--text-main)', fontWeight: 700 }}>Client & Event: </span>
+              {activeClient?.name || directClientName || 'Walk-in Client'}
+              {effectiveEventType ? ` • ${effectiveEventType}` : ''}
+              {effectiveEventDate ? ` • ${effectiveEventDate}` : ''}
+            </div>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)', flexShrink: 0 }}>
+              <span>{detailsOpen ? 'Hide' : 'Edit'}</span>
+              {detailsOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+            </span>
+          </button>
+
+          {detailsOpen && (
+            <div className="responsive-grid-3" style={{ marginTop: '0.85rem' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '0.25rem' }}>
+                  Client
+                </label>
+                <div style={{ display: 'flex', gap: '0.35rem' }}>
+                  <select
+                    className="form-control"
+                    value={selectedClientId || ''}
+                    onChange={(e) => setSelectedClientId(e.target.value ? parseInt(e.target.value) : null)}
+                    style={{ flex: 1, minHeight: '38px', padding: '0.4rem 2rem 0.4rem 0.65rem' }}
+                  >
+                    <option value="">Walk-in / Direct</option>
+                    {clients.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => setIsNewClientModalOpen(true)}
+                    className="btn btn-outline btn-sm"
+                    title="Add new client"
+                    style={{ padding: '0 0.6rem', minHeight: '38px' }}
+                  >
+                    <UserPlus size={15} />
+                  </button>
+                </div>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.25rem' }}>
+
+              {!selectedClientId && (
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '0.25rem' }}>
+                    Direct Client Name
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    placeholder="Client name (optional)"
+                    value={directClientName}
+                    onChange={(e) => setDirectClientName(e.target.value)}
+                    style={{ minHeight: '38px', padding: '0.4rem 0.65rem' }}
+                  />
+                </div>
+              )}
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '0.25rem' }}>
+                  Occasion
+                </label>
                 <select
-                  value={selectedClientId || ''}
-                  onChange={(e) => handleClientChange(e.target.value)}
-                  style={{
-                    padding: '0.45rem 0.65rem',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--border-medium)',
-                    backgroundColor: '#FFFFFF',
-                    fontWeight: 600,
-                    color: selectedClientId ? 'var(--brand-emerald)' : 'var(--text-muted)',
-                    fontSize: '0.8125rem',
-                    minWidth: '220px',
-                    outline: 'none'
-                  }}
+                  className="form-control"
+                  value={proposalEventType}
+                  onChange={(e) => setProposalEventType(e.target.value)}
+                  style={{ minHeight: '38px', padding: '0.4rem 2rem 0.4rem 0.65rem' }}
                 >
-                  <option value="">-- Walk-in / Direct Client --</option>
-                  {clients.map(c => (
-                    <option key={c.id} value={c.id}>{c.name} {c.phone ? `(${c.phone})` : ''}</option>
-                  ))}
+                  <option value="">Choose Occasion</option>
+                  <option value="Wedding">Wedding Feast</option>
+                  <option value="Engagement">Engagement</option>
+                  <option value="Wedding Reception">Reception</option>
+                  <option value="Birthday Celebration">Birthday</option>
+                  <option value="Corporate Gala">Corporate Event</option>
+                  <option value="Private Feast">Private Feast</option>
+                  <option value="Custom">Custom...</option>
                 </select>
+              </div>
 
-                <button
-                  type="button"
-                  onClick={() => setIsNewClientModalOpen(true)}
-                  className="btn btn-outline btn-sm"
-                  style={{ fontSize: '0.75rem', padding: '0.45rem 0.65rem', color: 'var(--brand-emerald)', borderColor: 'var(--border-medium)' }}
-                  title="Register new client particulars"
-                >
-                  <UserPlus size={14} />
-                  <span>+ Client</span>
-                </button>
+              {proposalEventType === 'Custom' && (
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '0.25rem' }}>
+                    Custom Occasion
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    placeholder="Enter occasion name"
+                    value={customEventType}
+                    onChange={(e) => setCustomEventType(e.target.value)}
+                    style={{ minHeight: '38px', padding: '0.4rem 0.65rem' }}
+                  />
+                </div>
+              )}
 
-                {!selectedClientId && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-                    <input
-                      type="text"
-                      placeholder="Client Name..."
-                      value={directClientName}
-                      onChange={(e) => setDirectClientName(e.target.value)}
-                      style={{
-                        padding: '0.45rem 0.65rem',
-                        borderRadius: 'var(--radius-sm)',
-                        border: '1px solid var(--border-medium)',
-                        fontSize: '0.8125rem',
-                        width: '150px',
-                        outline: 'none',
-                        fontWeight: 600
-                      }}
-                    />
-                    <input
-                      type="text"
-                      placeholder="Phone..."
-                      value={directClientPhone}
-                      onChange={(e) => setDirectClientPhone(e.target.value)}
-                      style={{
-                        padding: '0.45rem 0.65rem',
-                        borderRadius: 'var(--radius-sm)',
-                        border: '1px solid var(--border-medium)',
-                        fontSize: '0.8125rem',
-                        width: '120px',
-                        outline: 'none'
-                      }}
-                    />
-                  </div>
-                )}
+              <div>
+                <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '0.25rem' }}>
+                  Event Date
+                </label>
+                <input
+                  type="date"
+                  className="form-control"
+                  value={proposalEventDate}
+                  onChange={(e) => setProposalEventDate(e.target.value)}
+                  style={{ minHeight: '38px', padding: '0.4rem 0.65rem' }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '0.25rem' }}>
+                  Venue / Hall
+                </label>
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder="Venue or convention hall"
+                  value={proposalEventVenue}
+                  onChange={(e) => setProposalEventVenue(e.target.value)}
+                  style={{ minHeight: '38px', padding: '0.4rem 0.65rem' }}
+                />
               </div>
             </div>
-          </div>
-
-          {/* Headcount Stepper */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
-            <div>
-              <div style={{ fontSize: '0.6875rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '0.25rem' }}>
-                Headcount / Guests
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nc = Math.max(10, guestCount - 25);
-                    setGuestCount(nc);
-                    handleResyncCutlery(nc);
-                  }}
-                  className="btn btn-outline"
-                  style={{ width: '30px', height: '30px', padding: 0, borderRadius: '50%' }}
-                >
-                  -
-                </button>
-                <span style={{
-                  fontFamily: 'var(--font-serif)',
-                  fontSize: '1.25rem',
-                  fontWeight: 800,
-                  color: 'var(--brand-emerald)',
-                  minWidth: '55px',
-                  textAlign: 'center'
-                }}>
-                  {guestCount}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nc = guestCount + 25;
-                    setGuestCount(nc);
-                    handleResyncCutlery(nc);
-                  }}
-                  className="btn btn-outline"
-                  style={{ width: '30px', height: '30px', padding: 0, borderRadius: '50%' }}
-                >
-                  +
-                </button>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: '0.3rem' }}>
-              {[100, 250, 500, 700, 1000].map(c => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => {
-                    setGuestCount(c);
-                    handleResyncCutlery(c);
-                  }}
-                  style={{
-                    padding: '0.25rem 0.5rem',
-                    borderRadius: 'var(--radius-full)',
-                    fontSize: '0.75rem',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    border: guestCount === c ? '1px solid var(--brand-emerald)' : '1px solid var(--border-subtle)',
-                    backgroundColor: guestCount === c ? 'var(--brand-emerald)' : 'var(--bg-canvas)',
-                    color: guestCount === c ? '#FFFFFF' : 'var(--text-secondary)'
-                  }}
-                >
-                  {c}
-                </button>
-              ))}
-            </div>
-          </div>
+          )}
         </div>
       </div>
 
-      {/* Main Two-Column Layout */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'minmax(0, 1fr) 360px',
-        gap: '1.75rem',
-        alignItems: 'start'
-      }} className="builder-layout">
+      {/* Main Responsive Builder Grid */}
+      <div className="builder-layout">
+        {/* LEFT: Menu Groups / Dishes / Cutlery */}
+        <div style={{ minWidth: 0 }}>
+          {/* Builder Tab Switcher */}
+          <div className="scroll-x-pills" style={{ marginBottom: '0.9rem', paddingBottom: '0.35rem', borderBottom: '1px solid var(--border-subtle)' }}>
+            <button
+              type="button"
+              onClick={() => setBuilderTab('GROUPS')}
+              className={`cat-pill ${builderTab === 'GROUPS' ? 'active' : ''}`}
+            >
+              <FolderKanban size={15} />
+              <span>Menu Groups ({menuGroups.length})</span>
+            </button>
 
-        {/* LEFT: Builder Section (Dishes vs Cutlery Tabs) */}
-        <div>
-          {/* Section View Switcher */}
-          <div style={{
-            display: 'flex',
-            gap: '0.5rem',
-            marginBottom: '1rem',
-            borderBottom: '2px solid var(--border-subtle)',
-            paddingBottom: '0.5rem'
-          }}>
             <button
               type="button"
               onClick={() => setBuilderTab('DISHES')}
-              className={`btn btn-sm ${builderTab === 'DISHES' ? 'btn-gold' : 'btn-outline'}`}
-              style={{ fontSize: '0.8125rem', gap: '0.4rem', padding: '0.45rem 1rem' }}
+              className={`cat-pill ${builderTab === 'DISHES' ? 'active' : ''}`}
             >
               <Utensils size={15} />
-              <span>Brochure Dishes ({selectedItemsArray.length} Selected)</span>
+              <span>All Dishes ({selectedItemsArray.length})</span>
             </button>
 
             <button
               type="button"
               onClick={() => setBuilderTab('CUTLERY')}
-              className={`btn btn-sm ${builderTab === 'CUTLERY' ? 'btn-gold' : 'btn-outline'}`}
-              style={{ fontSize: '0.8125rem', gap: '0.4rem', padding: '0.45rem 1rem' }}
+              className={`cat-pill ${builderTab === 'CUTLERY' ? 'active' : ''}`}
             >
               <Layers size={15} />
-              <span>Tableware & Cutlery ({cutleryItems.filter(c => c.is_selected).length} / {cutleryItems.length} Selected)</span>
+              <span>Cutlery ({cutleryItems.filter((c) => c.is_selected).length})</span>
             </button>
           </div>
 
-          {/* TAB 1: MENU DISHES */}
+          {/* TAB 1: MENU GROUPS */}
+          {builderTab === 'GROUPS' && (
+            <div>
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                backgroundColor: '#FFFFFF',
+                border: '1px solid var(--border-medium)',
+                borderRadius: 'var(--radius-md)',
+                padding: '0.45rem 0.8rem',
+                marginBottom: '0.9rem'
+              }}>
+                <Search size={15} color="var(--text-muted)" />
+                <input
+                  type="text"
+                  placeholder="Search menu groups (e.g. Biriyani, Kerala Sadhya)..."
+                  value={groupSearch}
+                  onChange={(e) => setGroupSearch(e.target.value)}
+                  style={{ border: 'none', outline: 'none', width: '100%', fontSize: '0.84rem', background: 'transparent' }}
+                />
+              </div>
+
+              {filteredMenuGroups.length === 0 ? (
+                <div className="luxury-card" style={{ padding: '2rem 1rem', textAlign: 'center' }}>
+                  <FolderKanban size={28} color="#94A3B8" style={{ marginBottom: '0.5rem' }} />
+                  <div style={{ fontWeight: 700, fontSize: '0.95rem', marginBottom: '0.25rem' }}>
+                    {menuGroups.length === 0 ? 'No Menu Groups Created Yet' : 'No Matching Menu Groups'}
+                  </div>
+                  <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '0.85rem' }}>
+                    Create groups like Kerala Sadhya, Biriyani, or North Indian under Menu → Menu Groups to add full combos here in one tap.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setBuilderTab('DISHES')}
+                    className="btn btn-outline btn-sm"
+                  >
+                    Browse Individual Dishes
+                  </button>
+                </div>
+              ) : (
+                <div className="cards-grid">
+                  {filteredMenuGroups.map((group) => {
+                    const selectedCountInGroup = group.items.filter((it) => !!selectedItems[it.id]).length;
+                    const allSelected = group.items.length > 0 && selectedCountInGroup === group.items.length;
+                    const isExpanded = expandedGroupId === group.id;
+                    const draftIds = groupDraftSelection[group.id] || group.items.map((i) => i.id);
+
+                    return (
+                      <div
+                        key={group.id}
+                        className="luxury-card"
+                        style={{
+                          padding: '1rem',
+                          borderColor: allSelected ? '#0F172A' : 'var(--border-subtle)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '0.75rem'
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
+                          <div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                              <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>{group.name}</h3>
+                              {selectedCountInGroup > 0 && (
+                                <span
+                                  className="badge"
+                                  style={{ backgroundColor: '#ECFDF5', color: '#047857', border: '1px solid #A7F3D0' }}
+                                >
+                                  {selectedCountInGroup}/{group.items.length} added
+                                </span>
+                              )}
+                            </div>
+                            {group.description && (
+                              <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
+                                {group.description}
+                              </p>
+                            )}
+                          </div>
+
+                          <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                            <div style={{ fontWeight: 700, fontSize: '1rem' }} className="tabular-nums">
+                              ₹{(group.effective_price || 0).toLocaleString()}
+                            </div>
+                            <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                              {group.pricing_mode === 'FIXED_PRICE' ? 'bundle / pax' : 'per pax'}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Dish Pills Preview */}
+                        {!isExpanded && (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem' }}>
+                            {group.items.map((dish) => {
+                              const inQuote = !!selectedItems[dish.id];
+                              return (
+                                <span
+                                  key={dish.id}
+                                  style={{
+                                    fontSize: '0.72rem',
+                                    fontWeight: inQuote ? 600 : 500,
+                                    padding: '0.18rem 0.5rem',
+                                    borderRadius: 'var(--radius-full)',
+                                    backgroundColor: inQuote ? '#0F172A' : '#F8FAFC',
+                                    color: inQuote ? '#FFFFFF' : 'var(--text-secondary)',
+                                    border: `1px solid ${inQuote ? '#0F172A' : 'var(--border-subtle)'}`
+                                  }}
+                                >
+                                  {dish.name}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {/* Inline Customize Checklist */}
+                        {isExpanded && (
+                          <div style={{
+                            border: '1px solid var(--border-subtle)',
+                            borderRadius: 'var(--radius-md)',
+                            backgroundColor: '#F8FAFC',
+                            overflow: 'hidden'
+                          }}>
+                            {group.items.map((dish) => {
+                              const checked = draftIds.includes(dish.id);
+                              return (
+                                <button
+                                  key={dish.id}
+                                  type="button"
+                                  onClick={() => toggleDraftDishInGroup(group.id, dish.id)}
+                                  style={{
+                                    width: '100%',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    padding: '0.5rem 0.7rem',
+                                    border: 'none',
+                                    borderBottom: '1px solid var(--border-subtle)',
+                                    backgroundColor: checked ? '#FFFFFF' : 'transparent',
+                                    cursor: 'pointer',
+                                    textAlign: 'left'
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                    <div style={{
+                                      width: '18px',
+                                      height: '18px',
+                                      borderRadius: '5px',
+                                      border: `1.5px solid ${checked ? '#0F172A' : '#CBD5E1'}`,
+                                      backgroundColor: checked ? '#0F172A' : '#FFFFFF',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center'
+                                    }}>
+                                      {checked && <Check size={12} color="#FFFFFF" strokeWidth={3} />}
+                                    </div>
+                                    <span style={{ fontSize: '0.82rem', fontWeight: checked ? 600 : 400 }}>
+                                      {dish.name}
+                                    </span>
+                                  </div>
+                                  <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }} className="tabular-nums">
+                                    ₹{dish.selling_price || 0}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {/* Group Actions */}
+                        <div style={{ display: 'flex', gap: '0.45rem', marginTop: 'auto' }}>
+                          {isExpanded ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => setExpandedGroupId(null)}
+                                className="btn btn-outline btn-sm"
+                                style={{ flex: 1 }}
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                disabled={draftIds.length === 0}
+                                onClick={() => handleAddMenuGroup(group, draftIds)}
+                                className="btn btn-primary btn-sm"
+                                style={{ flex: 1.5 }}
+                              >
+                                <Check size={14} />
+                                <span>Add Selected ({draftIds.length})</span>
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => toggleExpandCustomizeGroup(group)}
+                                className="btn btn-outline btn-sm"
+                                style={{ flex: 1 }}
+                              >
+                                <SlidersHorizontal size={13} />
+                                <span>Customize</span>
+                              </button>
+
+                              {allSelected ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveMenuGroup(group)}
+                                  className="btn btn-danger-soft btn-sm"
+                                  style={{ flex: 1.2 }}
+                                >
+                                  <X size={14} />
+                                  <span>Remove</span>
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleAddMenuGroup(group)}
+                                  className="btn btn-primary btn-sm"
+                                  style={{ flex: 1.2 }}
+                                >
+                                  <Plus size={14} />
+                                  <span>Add Group</span>
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 2: ALL DISHES */}
           {builderTab === 'DISHES' && (
             <div>
-              {/* Category Tabs & Search Bar (Empty categories hidden!) */}
-              <div style={{ marginBottom: '1.25rem' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', marginBottom: '0.9rem' }}>
                 <div style={{
                   display: 'flex',
                   alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '1rem',
-                  marginBottom: '0.85rem'
+                  gap: '0.5rem',
+                  backgroundColor: '#FFFFFF',
+                  border: '1px solid var(--border-medium)',
+                  borderRadius: 'var(--radius-md)',
+                  padding: '0.45rem 0.8rem'
                 }}>
-                  <CategoryTabs
-                    categories={activeCategories}
-                    selectedCategoryId={selectedCategoryId}
-                    onSelectCategory={setSelectedCategoryId}
-                    totalItemsCount={menuItems.length}
+                  <Search size={15} color="var(--text-muted)" />
+                  <input
+                    type="text"
+                    placeholder="Search dishes..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    style={{ border: 'none', outline: 'none', background: 'transparent', fontSize: '0.84rem', width: '100%' }}
                   />
-
-                  <div style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.4rem',
-                    backgroundColor: '#FFFFFF',
-                    border: '1px solid var(--border-medium)',
-                    borderRadius: 'var(--radius-full)',
-                    padding: '0.35rem 0.85rem',
-                    minWidth: '200px'
-                  }}>
-                    <Search size={14} color="var(--text-muted)" />
-                    <input
-                      type="text"
-                      placeholder="Search dishes..."
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      style={{ border: 'none', outline: 'none', backgroundColor: 'transparent', fontSize: '0.8125rem', width: '100%' }}
-                    />
-                  </div>
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex' }}
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
                 </div>
+
+                <CategoryTabs
+                  categories={activeCategories}
+                  selectedCategoryId={selectedCategoryId}
+                  onSelectCategory={setSelectedCategoryId}
+                  totalItemsCount={menuItems.length}
+                />
               </div>
 
-              {/* Dishes Grid */}
-              <div style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))',
-                gap: '0.85rem'
-              }}>
-                {filteredItems.map(item => {
+              <div className="dishes-grid">
+                {filteredItems.map((item) => {
                   const isSelected = !!selectedItems[item.id];
-                  const currentQty = selectedItems[item.id]?.quantity || (item.pricing_unit === 'PER_KG' ? 10 : 1);
-
+                  const currentQty =
+                    selectedItems[item.id]?.quantity || (item.pricing_unit === 'PER_KG' ? 10 : 1);
                   return (
                     <FoodCard
                       key={item.id}
@@ -1043,9 +1614,13 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
                       onToggle={handleToggleItem}
                       customQuantity={currentQty}
                       onQuantityChange={(qty) => {
-                        setSelectedItems(prev => ({
+                        setSelectedItems((prev) => ({
                           ...prev,
-                          [item.id]: { item, quantity: qty }
+                          [item.id]: {
+                            item,
+                            quantity: qty,
+                            menuGroupName: prev[item.id]?.menuGroupName || null
+                          }
                         }));
                       }}
                     />
@@ -1055,157 +1630,167 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
             </div>
           )}
 
-          {/* TAB 2: CUTLERY & TABLEWARE SELECTION */}
+          {/* TAB 3: CUTLERY & TABLEWARE */}
           {builderTab === 'CUTLERY' && (
-            <div className="luxury-card" style={{ padding: '1.5rem', backgroundColor: '#FFFFFF' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+            <div className="luxury-card" style={{ padding: '1rem' }}>
+              <div style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '0.65rem',
+                marginBottom: '0.9rem'
+              }}>
                 <div>
-                  <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.35rem', color: 'var(--brand-emerald)', margin: 0 }}>
-                    Select Tableware & Cutlery
-                  </h3>
-                  <p style={{ fontSize: '0.78125rem', color: 'var(--text-muted)', margin: '0.2rem 0 0' }}>
-                    Select which catalog items to include in this proposal. Rates and quantities scale automatically for {guestCount} guests.
+                  <h3 style={{ fontSize: '1.05rem', fontWeight: 700 }}>Tableware & Cutlery</h3>
+                  <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                    {cutleryItems.filter((c) => c.is_selected).length} selected • Scales for {guestCount} guests
                   </p>
                 </div>
 
-                <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectAllCutlery(true)}
-                    className="btn btn-outline btn-sm"
-                    style={{ fontSize: '0.75rem', padding: '0.35rem 0.65rem' }}
-                  >
+                <div className="scroll-x-pills">
+                  <button type="button" onClick={() => handleSelectAllCutlery(true)} className="btn btn-outline btn-sm">
                     Select All
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectAllCutlery(false)}
-                    className="btn btn-outline btn-sm"
-                    style={{ fontSize: '0.75rem', padding: '0.35rem 0.65rem' }}
-                  >
-                    Deselect All
+                  <button type="button" onClick={() => handleSelectAllCutlery(false)} className="btn btn-outline btn-sm">
+                    Clear
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => handleResyncCutlery(guestCount)}
-                    className="btn btn-outline btn-sm"
-                    style={{ fontSize: '0.75rem', gap: '0.3rem', padding: '0.35rem 0.65rem' }}
-                    title="Recalculate quantities based on current headcount ratios"
-                  >
-                    <RefreshCw size={12} />
-                    <span>Sync with {guestCount} Pax</span>
+                  <button type="button" onClick={() => handleResyncCutlery(guestCount)} className="btn btn-outline btn-sm">
+                    <RefreshCw size={13} />
+                    <span>Sync {guestCount}</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsAddCutleryModalOpen(true)}
-                    className="btn btn-gold btn-sm"
-                    style={{ fontSize: '0.75rem', gap: '0.3rem', padding: '0.35rem 0.65rem' }}
-                  >
-                    <PlusCircle size={13} />
-                    <span>+ Custom Item</span>
+                  <button type="button" onClick={() => setIsAddCutleryModalOpen(true)} className="btn btn-primary btn-sm">
+                    <PlusCircle size={14} />
+                    <span>Custom</span>
                   </button>
-                </div>
-              </div>
-
-              {/* Quick Cutlery Metric Summary */}
-              <div style={{
-                backgroundColor: 'var(--bg-parchment)',
-                border: '1px solid var(--border-medium)',
-                borderRadius: 'var(--radius-md)',
-                padding: '0.65rem 1rem',
-                marginBottom: '1rem',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: '0.75rem',
-                fontSize: '0.78125rem'
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                  <Layers size={15} color="var(--brand-emerald)" />
-                  <span style={{ fontWeight: 700, color: 'var(--text-main)' }}>
-                    {cutleryItems.filter(c => c.is_selected).length} of {cutleryItems.length}
-                  </span>
-                  <span style={{ color: 'var(--text-muted)' }}>items selected for this proposal</span>
-                </div>
-                <div style={{ display: 'flex', gap: '1.25rem' }}>
-                  <div>
-                    <span style={{ color: 'var(--text-muted)' }}>Total Tableware Value: </span>
-                    <span style={{ fontWeight: 700, color: 'var(--brand-emerald)', fontFamily: 'var(--font-serif)' }}>₹{cutleryTotalCost.toLocaleString()}</span>
-                  </div>
-                  <div>
-                    <span style={{ color: 'var(--text-muted)' }}>Extra Charges Added: </span>
-                    <span style={{ fontWeight: 700, color: cutleryExtraCharge > 0 ? '#B91C1C' : 'var(--text-muted)', fontFamily: 'var(--font-serif)' }}>₹{cutleryExtraCharge.toLocaleString()}</span>
-                  </div>
                 </div>
               </div>
 
               {cutleryItems.length === 0 ? (
-                <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)', backgroundColor: 'var(--bg-canvas)', borderRadius: 'var(--radius-md)' }}>
-                  No cutlery or tableware allocated. Click "+ Add Tableware" or "Sync with {guestCount} Pax" to load catalog items.
+                <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.84rem' }}>
+                  No cutlery items configured yet.
                 </div>
               ) : (
-                <div style={{ border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)', overflowX: 'auto' }}>
-                  <table className="data-table" style={{ margin: 0 }}>
-                    <thead>
-                      <tr>
-                        <th style={{ width: '6%', textAlign: 'center' }}>Include</th>
-                        <th style={{ width: '28%' }}>Item Name</th>
-                        <th style={{ width: '16%' }}>Category</th>
-                        <th style={{ width: '14%' }}>Cost Per One (₹)</th>
-                        <th style={{ width: '14%' }}>Quantity</th>
-                        <th style={{ width: '18%' }}>Pricing Status</th>
-                        <th style={{ width: '4%', textAlign: 'center' }}></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {cutleryItems.map((cut, idx) => {
-                        const isSelected = cut.is_selected;
-                        const lineTotal = (cut.total_cost && cut.total_cost > 0) ? cut.total_cost : Math.round(cut.unit_cost * cut.quantity);
+                <>
+                  {/* Mobile Cutlery Cards */}
+                  <div className="mobile-only-cards">
+                    {cutleryItems.map((cut, idx) => {
+                      const isSelected = cut.is_selected;
+                      const lineTotal =
+                        cut.total_cost && cut.total_cost > 0
+                          ? cut.total_cost
+                          : Math.round(cut.unit_cost * cut.quantity);
 
-                        return (
-                          <tr
-                            key={idx}
-                            style={{
-                              backgroundColor: isSelected ? '#FFFFFF' : '#FAFAFA',
-                              opacity: isSelected ? 1 : 0.6
-                            }}
-                          >
-                            <td style={{ textAlign: 'center' }}>
+                      return (
+                        <div
+                          key={idx}
+                          style={{
+                            border: `1px solid ${isSelected ? '#0F172A' : 'var(--border-subtle)'}`,
+                            borderRadius: 'var(--radius-md)',
+                            padding: '0.8rem',
+                            backgroundColor: isSelected ? '#FFFFFF' : '#F8FAFC'
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                            <label style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', cursor: 'pointer', flex: 1 }}>
                               <input
                                 type="checkbox"
                                 checked={isSelected}
                                 onChange={() => handleToggleCutlerySelected(idx)}
-                                style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: 'var(--brand-emerald)' }}
-                                title={isSelected ? 'Included in proposal' : 'Click to include in proposal'}
+                                style={{ width: '18px', height: '18px', accentColor: '#0F172A' }}
                               />
-                            </td>
-                            <td>
-                              <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                <span style={{
-                                  fontWeight: isSelected ? 700 : 500,
-                                  color: isSelected ? 'var(--brand-emerald)' : 'var(--text-muted)',
-                                  fontSize: '0.875rem'
-                                }}>
-                                  {cut.cutlery_name}
-                                </span>
-                                {cut.calculation_type && (
-                                  <span style={{ fontSize: '0.6875rem', color: 'var(--text-muted)' }}>
-                                    {cut.calculation_type === 'PER_GUEST'
-                                      ? `${cut.default_ratio || 1.0} per guest`
-                                      : 'Fixed quantity'}
-                                  </span>
-                                )}
+                              <div>
+                                <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>{cut.cutlery_name}</div>
+                                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{cut.category}</div>
                               </div>
-                            </td>
-                            <td>
-                              <span className="badge badge-neutral" style={{ fontSize: '0.6875rem' }}>
-                                {cut.category}
-                              </span>
-                            </td>
-                            <td>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
-                                <span style={{ fontSize: '0.75rem', color: 'var(--brand-gold)', fontWeight: 700 }}>₹</span>
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveCutleryItem(idx)}
+                              style={{ border: 'none', background: 'none', color: '#DC2626', cursor: 'pointer', padding: '0.2rem' }}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
+
+                          {isSelected && (
+                            <div style={{ marginTop: '0.65rem', paddingTop: '0.65rem', borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+                                <div>
+                                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Quantity</div>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    value={cut.quantity}
+                                    onChange={(e) => handleCutleryQtyChange(idx, parseInt(e.target.value) || 0)}
+                                    className="form-control"
+                                    style={{ minHeight: '36px', padding: '0.3rem 0.55rem' }}
+                                  />
+                                </div>
+                                <div>
+                                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Unit Cost (₹)</div>
+                                  <input
+                                    type="number"
+                                    step="0.1"
+                                    min={0}
+                                    value={cut.unit_cost}
+                                    onChange={(e) => handleCutleryCostChange(idx, parseFloat(e.target.value) || 0)}
+                                    className="form-control"
+                                    style={{ minHeight: '36px', padding: '0.3rem 0.55rem' }}
+                                  />
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleCutleryIncluded(idx)}
+                                className={`btn btn-sm ${cut.is_included === 1 ? 'btn-outline' : 'btn-primary'}`}
+                                style={{ width: '100%' }}
+                              >
+                                {cut.is_included === 1
+                                  ? 'Included in Package Rate (Tap to charge extra)'
+                                  : `+ ₹${lineTotal.toLocaleString()} Extra Rental Charge`}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Desktop Cutlery Table */}
+                  <div className="desktop-only-table table-scroll-wrap" style={{ border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)' }}>
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th style={{ width: '48px', textAlign: 'center' }}>Use</th>
+                          <th>Item Name</th>
+                          <th>Category</th>
+                          <th>Unit (₹)</th>
+                          <th>Qty</th>
+                          <th>Status</th>
+                          <th style={{ width: '44px' }}></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {cutleryItems.map((cut, idx) => {
+                          const isSelected = cut.is_selected;
+                          const lineTotal =
+                            cut.total_cost && cut.total_cost > 0
+                              ? cut.total_cost
+                              : Math.round(cut.unit_cost * cut.quantity);
+                          return (
+                            <tr key={idx} style={{ opacity: isSelected ? 1 : 0.6 }}>
+                              <td style={{ textAlign: 'center' }}>
+                                <input
+                                  type="checkbox"
+                                  checked={isSelected}
+                                  onChange={() => handleToggleCutlerySelected(idx)}
+                                  style={{ width: '16px', height: '16px', accentColor: '#0F172A', cursor: 'pointer' }}
+                                />
+                              </td>
+                              <td style={{ fontWeight: isSelected ? 600 : 400 }}>{cut.cutlery_name}</td>
+                              <td><span className="badge badge-emerald">{cut.category}</span></td>
+                              <td>
                                 <input
                                   type="number"
                                   step="0.1"
@@ -1213,444 +1798,136 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
                                   disabled={!isSelected}
                                   value={cut.unit_cost}
                                   onChange={(e) => handleCutleryCostChange(idx, parseFloat(e.target.value) || 0)}
-                                  style={{
-                                    width: '70px',
-                                    padding: '0.35rem 0.4rem',
-                                    fontSize: '0.8125rem',
-                                    borderRadius: 'var(--radius-sm)',
-                                    border: '1px solid var(--border-medium)',
-                                    fontWeight: 700,
-                                    color: 'var(--brand-emerald)'
-                                  }}
-                                  title="Unit cost / rental cost per single piece"
+                                  className="form-control"
+                                  style={{ width: '76px', minHeight: '32px', padding: '0.25rem 0.45rem' }}
                                 />
-                              </div>
-                            </td>
-                            <td>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                              </td>
+                              <td>
                                 <input
                                   type="number"
                                   min="0"
                                   disabled={!isSelected}
                                   value={cut.quantity}
                                   onChange={(e) => handleCutleryQtyChange(idx, parseInt(e.target.value) || 0)}
-                                  style={{ width: '80px', padding: '0.35rem', fontSize: '0.8125rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-medium)', fontWeight: 600 }}
+                                  className="form-control"
+                                  style={{ width: '80px', minHeight: '32px', padding: '0.25rem 0.45rem' }}
                                 />
-                                <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                                  (₹{lineTotal.toLocaleString()})
-                                </span>
-                              </div>
-                            </td>
-                            <td>
-                              {isSelected ? (
+                              </td>
+                              <td>
+                                {isSelected ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleCutleryIncluded(idx)}
+                                    className={`badge ${cut.is_included === 1 ? 'badge-emerald' : 'badge-gold'}`}
+                                    style={{ cursor: 'pointer' }}
+                                  >
+                                    {cut.is_included === 1 ? 'Included' : `+₹${lineTotal.toLocaleString()} Extra`}
+                                  </button>
+                                ) : (
+                                  <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Excluded</span>
+                                )}
+                              </td>
+                              <td>
                                 <button
                                   type="button"
-                                  onClick={() => handleToggleCutleryIncluded(idx)}
-                                  className={`badge ${cut.is_included === 1 ? 'badge-emerald' : 'badge-gold'}`}
-                                  style={{ cursor: 'pointer', border: 'none', padding: '0.3rem 0.5rem', fontSize: '0.6875rem', fontWeight: 700 }}
-                                  title="Click to toggle between Included in Package Rate and Extra Rental Charge"
+                                  onClick={() => handleRemoveCutleryItem(idx)}
+                                  style={{ border: 'none', background: 'none', color: '#DC2626', cursor: 'pointer' }}
                                 >
-                                  {cut.is_included === 1 ? '✓ Included in Package' : `+ ₹${lineTotal.toLocaleString()} Extra Charge`}
+                                  <Trash2 size={14} />
                                 </button>
-                              ) : (
-                                <span style={{ fontSize: '0.6875rem', color: 'var(--text-muted)' }}>Excluded</span>
-                              )}
-                            </td>
-                            <td style={{ textAlign: 'center' }}>
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveCutleryItem(idx)}
-                                className="btn btn-ghost btn-sm"
-                                style={{ padding: '0.2rem', color: '#DC2626' }}
-                                title="Remove item"
-                              >
-                                <Trash2 size={13} />
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
             </div>
           )}
         </div>
 
-        {/* RIGHT: Clean Quotation Summary */}
-        <div style={{
-          backgroundColor: '#FFFFFF',
-          borderRadius: 'var(--radius-lg)',
-          border: '1.5px solid var(--border-medium)',
-          padding: '1.5rem',
-          boxShadow: 'var(--shadow-sm)',
-          position: 'sticky',
-          top: '80px',
-          display: 'flex',
-          flexDirection: 'column'
-        }}>
-          <div style={{ paddingBottom: '0.75rem', borderBottom: '1px solid var(--border-subtle)', marginBottom: '0.75rem' }}>
-            <div style={{ fontSize: '0.6875rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--brand-gold)' }}>
-              Selected Proposal
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-              <div>
-                <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.35rem', color: 'var(--brand-emerald)', lineHeight: 1.15 }}>
-                  Quotation Summary
-                </h3>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
-                  {activeClient?.name || directClientName || 'Direct / Walk-in Client'} • {guestCount} guests
-                </div>
-              </div>
-              {selectedItemsArray.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedItems({})}
-                  style={{
-                    border: 'none',
-                    background: 'none',
-                    fontSize: '0.75rem',
-                    color: '#DC2626',
-                    cursor: 'pointer',
-                    fontWeight: 600,
-                    textDecoration: 'underline',
-                    padding: '0.2rem'
-                  }}
-                  title="Clear all selected dishes"
-                >
-                  Clear All
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Selected Items Scroll Area */}
-          <div style={{ maxHeight: '250px', overflowY: 'auto', paddingRight: '0.25rem', marginBottom: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-            {selectedItemsArray.length === 0 ? (
-              <div style={{ padding: '1.75rem 1rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.8125rem' }}>
-                Select items from the menu to build the proposal.
-              </div>
-            ) : (
-              selectedItemsArray.map(({ item, quantity }) => (
-                <div
-                  key={item.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: '0.4rem 0.6rem',
-                    backgroundColor: 'var(--bg-canvas)',
-                    borderRadius: 'var(--radius-sm)',
-                    fontSize: '0.8125rem'
-                  }}
-                >
-                  <div style={{ flex: 1, paddingRight: '0.5rem' }}>
-                    <span style={{ fontWeight: 600 }}>{item.name}</span>
-                    {item.service_type === 'LIVE_COUNTER' && (
-                      <span style={{ fontSize: '0.6875rem', color: '#BE123C', marginLeft: '0.3rem', fontWeight: 700 }}>(live)</span>
-                    )}
-                    {item.pricing_unit !== 'PER_PERSON' && (
-                      <span style={{ fontSize: '0.6875rem', color: 'var(--text-muted)', marginLeft: '0.3rem' }}>
-                        × {quantity} {item.pricing_unit.replace('PER_', '')}
-                      </span>
-                    )}
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                    <span style={{ fontWeight: 700, fontFamily: 'var(--font-serif)', color: 'var(--brand-emerald)' }}>
-                      ₹{item.selling_price}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveItem(item.id)}
-                      style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
-                    >
-                      <X size={13} />
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-
-          {/* Price Per Person Highlight */}
-          <div style={{
-            backgroundColor: 'var(--bg-canvas)',
-            padding: '0.65rem 0.85rem',
-            borderRadius: 'var(--radius-md)',
-            border: '1px solid var(--border-medium)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginBottom: '0.75rem'
-          }}>
-            <div>
-              <div style={{ fontSize: '0.6875rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                Per Person Rate
-              </div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--brand-emerald)' }}>
-                {selectedItemsArray.filter(i => i.item.pricing_unit === 'PER_PERSON').length} menu items
-              </div>
-            </div>
-            <div style={{ fontFamily: 'var(--font-serif)', fontSize: '1.35rem', fontWeight: 800, color: 'var(--brand-emerald)' }}>
-              ₹{perPersonSum.toLocaleString()}
-            </div>
-          </div>
-
-          {/* Cutlery Summary Line */}
-          <div style={{
-            fontSize: '0.75rem',
-            color: 'var(--text-secondary)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            marginBottom: '0.65rem',
-            padding: '0.35rem 0.65rem',
-            backgroundColor: '#F8FAFC',
-            borderRadius: 'var(--radius-sm)',
-            border: '1px solid var(--border-subtle)'
-          }}>
-            <span>Tableware Allocated:</span>
-            <span style={{ fontWeight: 600, color: 'var(--brand-emerald)' }}>
-              {cutleryItems.filter(c => c.is_selected).length} items {cutleryExtraCharge > 0 ? `(+₹${cutleryExtraCharge.toLocaleString()} rental)` : '(Included)'}
-            </span>
-          </div>
-
-          {/* Subtotal, Discount & Tax breakdown */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', fontSize: '0.8125rem', color: 'var(--text-secondary)', marginBottom: '0.85rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span>Subtotal:</span>
-              <span style={{ fontWeight: 600, color: 'var(--text-main)' }}>₹{subtotal.toLocaleString()}</span>
-            </div>
-
-            {cutleryExtraCharge > 0 && (
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>Extra Cutlery Rental:</span>
-                <span style={{ fontWeight: 600, color: 'var(--brand-emerald)' }}>+ ₹{cutleryExtraCharge.toLocaleString()}</span>
-              </div>
-            )}
-
-            {/* Dedicated Discount / Concession Section */}
-            <div style={{
-              backgroundColor: '#F8FAFC',
-              border: '1px solid #E2E8F0',
-              borderRadius: '8px',
-              padding: '0.65rem 0.75rem',
-              marginTop: '0.25rem',
-              marginBottom: '0.4rem'
-            }}>
-              <div style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                marginBottom: '0.45rem'
-              }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-main)' }}>
-                  Discount / Concession
-                </span>
-                {discountValue > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setDiscountValue(0)}
-                    style={{
-                      border: 'none',
-                      background: 'transparent',
-                      color: '#EF4444',
-                      fontSize: '0.7rem',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      padding: 0
-                    }}
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
-
-              {/* Mode Toggle: Percentage vs Fixed Amount */}
-              <div style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
-                gap: '0.35rem',
-                marginBottom: '0.5rem'
-              }}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDiscountType('PERCENTAGE');
-                    if (discountType === 'FIXED' && discountValue > 100) setDiscountValue(5);
-                  }}
-                  style={{
-                    padding: '0.3rem 0.4rem',
-                    fontSize: '0.72rem',
-                    fontWeight: 700,
-                    borderRadius: '6px',
-                    border: '1px solid',
-                    cursor: 'pointer',
-                    transition: 'all 0.15s',
-                    backgroundColor: discountType === 'PERCENTAGE' ? 'var(--brand-emerald)' : '#FFFFFF',
-                    color: discountType === 'PERCENTAGE' ? '#FFFFFF' : '#64748B',
-                    borderColor: discountType === 'PERCENTAGE' ? 'var(--brand-emerald)' : '#CBD5E1'
-                  }}
-                >
-                  % Percentage
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDiscountType('FIXED')}
-                  style={{
-                    padding: '0.3rem 0.4rem',
-                    fontSize: '0.72rem',
-                    fontWeight: 700,
-                    borderRadius: '6px',
-                    border: '1px solid',
-                    cursor: 'pointer',
-                    transition: 'all 0.15s',
-                    backgroundColor: discountType === 'FIXED' ? 'var(--brand-emerald)' : '#FFFFFF',
-                    color: discountType === 'FIXED' ? '#FFFFFF' : '#64748B',
-                    borderColor: discountType === 'FIXED' ? 'var(--brand-emerald)' : '#CBD5E1'
-                  }}
-                >
-                  ₹ Amount
-                </button>
-              </div>
-
-              {/* Input Row */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <div style={{ position: 'relative', flex: 1 }}>
-                  <span style={{
-                    position: 'absolute',
-                    left: '0.55rem',
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    fontSize: '0.75rem',
-                    fontWeight: 700,
-                    color: '#64748B'
-                  }}>
-                    {discountType === 'PERCENTAGE' ? '%' : '₹'}
-                  </span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={discountType === 'PERCENTAGE' ? 100 : subtotal}
-                    step={discountType === 'PERCENTAGE' ? 1 : 100}
-                    value={discountValue || ''}
-                    placeholder={discountType === 'PERCENTAGE' ? 'e.g. 5%' : 'e.g. 2000'}
-                    onChange={(e) => {
-                      const val = parseFloat(e.target.value) || 0;
-                      if (discountType === 'PERCENTAGE') {
-                        setDiscountValue(Math.min(100, Math.max(0, val)));
-                      } else {
-                        setDiscountValue(Math.min(subtotal, Math.max(0, val)));
-                      }
-                    }}
-                    style={{
-                      width: '100%',
-                      padding: '0.35rem 0.5rem 0.35rem 1.6rem',
-                      fontSize: '0.8rem',
-                      fontWeight: 600,
-                      borderRadius: '6px',
-                      border: '1px solid #CBD5E1',
-                      backgroundColor: '#FFFFFF'
-                    }}
-                  />
-                </div>
-
-                {discountAmount > 0 && (
-                  <div style={{
-                    fontSize: '0.75rem',
-                    fontWeight: 800,
-                    color: '#059669',
-                    whiteSpace: 'nowrap',
-                    padding: '0.3rem 0.5rem',
-                    backgroundColor: '#ECFDF5',
-                    borderRadius: '6px',
-                    border: '1px solid #A7F3D0'
-                  }}>
-                    - ₹{discountAmount.toLocaleString()}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span>Catering GST (5%):</span>
-              <span style={{ fontWeight: 600 }}>₹{taxAmount.toLocaleString()}</span>
-            </div>
-          </div>
-
-          {/* Grand Total */}
-          <div style={{
-            backgroundColor: '#0A192F',
-            color: '#FFFFFF',
-            padding: '0.85rem 1rem',
-            borderRadius: 'var(--radius-md)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginBottom: '1rem'
-          }}>
-            <div>
-              <div style={{ fontSize: '0.6875rem', color: 'var(--brand-gold)', fontWeight: 700, textTransform: 'uppercase' }}>
-                Grand Total
-              </div>
-              <div style={{ fontSize: '0.6875rem', color: '#94A3B8' }}>
-                All inclusive
-              </div>
-            </div>
-            <div style={{ fontFamily: 'var(--font-serif)', fontSize: '1.5rem', fontWeight: 800 }}>
-              ₹{grandTotal.toLocaleString()}
-            </div>
-          </div>
-
-          {/* Actions */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-            <button
-              type="button"
-              onClick={() => setIsReviewOpen(true)}
-              className="btn btn-gold"
-              style={{ width: '100%', padding: '0.65rem' }}
-            >
-              <Sparkles size={15} />
-              Review Brochure Proposal
-            </button>
-
-            <button
-              type="button"
-              onClick={handleDownloadPDF}
-              disabled={isGeneratingPdf || selectedItemsArray.length === 0}
-              className="btn btn-outline"
-              style={{
-                width: '100%',
-                padding: '0.65rem',
-                borderColor: 'var(--border-medium)',
-                color: 'var(--brand-emerald)',
-                fontWeight: 600
-              }}
-            >
-              <Download size={15} color="var(--brand-gold)" />
-              {isGeneratingPdf ? 'Generating PDF...' : 'Download Official PDF'}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleSaveQuotation}
-              disabled={isSaving || selectedItemsArray.length === 0}
-              className="btn btn-primary"
-              style={{ width: '100%', padding: '0.65rem' }}
-            >
-              <Check size={15} />
-              {isSaving ? (editingQuotationId ? 'Updating...' : 'Saving...') : (editingQuotationId ? 'Update Proposal' : 'Save Quotation')}
-            </button>
-          </div>
+        {/* RIGHT: Desktop Sticky Summary Panel */}
+        <div
+          className="luxury-card builder-summary-desktop"
+          style={{ padding: '1.2rem', position: 'sticky', top: '74px' }}
+        >
+          {renderSummaryBody()}
         </div>
       </div>
 
-      {/* FLYER-STYLE REVIEW MODAL */}
+      {/* MOBILE FLOATING QUOTE BAR */}
+      <div className="mobile-floating-quote-bar">
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: '0.72rem', color: '#94A3B8', fontWeight: 600 }}>
+            {selectedItemsArray.length} {selectedItemsArray.length === 1 ? 'dish' : 'dishes'} • {guestCount} pax
+          </div>
+          <div style={{ fontFamily: 'var(--font-serif)', fontSize: '1.15rem', fontWeight: 700 }} className="tabular-nums">
+            ₹{grandTotal.toLocaleString()}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setMobileSummaryOpen(true)}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.4rem',
+            padding: '0.55rem 0.95rem',
+            borderRadius: '10px',
+            border: 'none',
+            backgroundColor: '#FFFFFF',
+            color: '#0F172A',
+            fontWeight: 700,
+            fontSize: '0.84rem',
+            cursor: 'pointer',
+            flexShrink: 0
+          }}
+        >
+          <ShoppingBag size={15} />
+          <span>Summary & Save</span>
+        </button>
+      </div>
+
+      {/* MOBILE SUMMARY BOTTOM SHEET */}
+      {mobileSummaryOpen && (
+        <div className="modal-backdrop" onClick={() => setMobileSummaryOpen(false)}>
+          <div
+            className="modal-content"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: '520px', padding: '1.15rem 1.15rem 1.5rem' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '0.25rem' }}>
+              <button
+                type="button"
+                onClick={() => setMobileSummaryOpen(false)}
+                style={{
+                  border: 'none',
+                  background: '#F1F5F9',
+                  width: '32px',
+                  height: '32px',
+                  borderRadius: '50%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer'
+                }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            {renderSummaryBody()}
+          </div>
+        </div>
+      )}
+
+      {/* PROPOSAL REVIEW MODAL */}
       <QuotationReviewModal
         isOpen={isReviewOpen}
         onClose={() => setIsReviewOpen(false)}
         quotationNumber={createdQuotationNumber}
-        client={activeClient}
+        client={activeClient || (directClientName ? { name: directClientName, phone: directClientPhone, address: directClientAddress } : null)}
         event={{
           id: activeEvent?.id,
           event_type: effectiveEventType,
@@ -1661,7 +1938,7 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
         guestCount={guestCount}
         selectedItems={selectedItemsArray}
         selectedAddons={[]}
-        cutlery={cutleryItems.filter(c => c.is_selected)}
+        cutlery={cutleryItems.filter((c) => c.is_selected)}
         discountType={discountType}
         discountValue={discountValue}
         taxPercentage={taxPercentage}
@@ -1672,33 +1949,36 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
       {/* NEW CLIENT MODAL */}
       {isNewClientModalOpen && (
         <div className="modal-backdrop" onClick={() => setIsNewClientModalOpen(false)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '440px', padding: '1.75rem' }}>
-            <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.25rem', color: 'var(--brand-emerald)', marginBottom: '1rem' }}>
-              Add New Client
-            </h3>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '440px', padding: '1.35rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+              <h3 style={{ fontSize: '1.1rem' }}>Add New Client</h3>
+              <button type="button" onClick={() => setIsNewClientModalOpen(false)} style={{ border: 'none', background: 'none', cursor: 'pointer' }}>
+                <X size={18} />
+              </button>
+            </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
               <input
                 type="text"
+                className="form-control"
                 placeholder="Client Name *"
                 value={clientName}
                 onChange={(e) => setClientName(e.target.value)}
-                style={{ padding: '0.55rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-medium)', fontSize: '0.8125rem' }}
               />
               <input
                 type="text"
+                className="form-control"
                 placeholder="Phone Number *"
                 value={clientPhone}
                 onChange={(e) => setClientPhone(e.target.value)}
-                style={{ padding: '0.55rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-medium)', fontSize: '0.8125rem' }}
               />
               <input
                 type="text"
+                className="form-control"
                 placeholder="Address / City"
                 value={clientAddress}
                 onChange={(e) => setClientAddress(e.target.value)}
-                style={{ padding: '0.55rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-medium)', fontSize: '0.8125rem' }}
               />
-              <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem' }}>
+              <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.35rem' }}>
                 <button type="button" onClick={() => setIsNewClientModalOpen(false)} className="btn btn-outline" style={{ flex: 1 }}>
                   Cancel
                 </button>
@@ -1707,26 +1987,17 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
                   onClick={async () => {
                     if (!clientName || !clientPhone) return;
                     try {
-                      const createdC = await api.createClient({ name: clientName, phone: clientPhone, address: clientAddress });
-                      if (eventType || eventDate || eventVenue) {
-                        const createdE = await api.createEvent({
-                          client_id: createdC.id,
-                          event_type: eventType,
-                          event_date: eventDate,
-                          venue: eventVenue,
-                          guest_count: guestCount
-                        });
-                        setEvents(prev => [createdE, ...prev]);
-                      }
-                      setClients(prev => [createdC, ...prev]);
+                      const createdC = await api.createClient({
+                        name: clientName,
+                        phone: clientPhone,
+                        address: clientAddress
+                      });
+                      setClients((prev) => [createdC, ...prev]);
                       setSelectedClientId(createdC.id);
                       setIsNewClientModalOpen(false);
                       setClientName('');
                       setClientPhone('');
                       setClientAddress('');
-                      setEventType('');
-                      setEventDate('');
-                      setEventVenue('');
                     } catch (err: any) {
                       alert(`Error: ${err.message}`);
                     }
@@ -1742,136 +2013,74 @@ export const NewQuotation: React.FC<NewQuotationProps> = ({ userRole, editQuotat
         </div>
       )}
 
-      {/* ADD CUSTOM CUTLERY ITEM MODAL */}
+      {/* ADD CUSTOM CUTLERY MODAL */}
       {isAddCutleryModalOpen && (
-        <div style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: 'rgba(10, 25, 47, 0.78)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 10000,
-          padding: '1rem',
-          backdropFilter: 'blur(4px)'
-        }}>
-          <div style={{
-            backgroundColor: '#FFFFFF',
-            borderRadius: 'var(--radius-lg)',
-            width: '100%',
-            maxWidth: '440px',
-            padding: '1.5rem',
-            boxShadow: 'var(--shadow-xl)',
-            border: '1px solid var(--border-medium)'
-          }}>
+        <div className="modal-backdrop" onClick={() => setIsAddCutleryModalOpen(false)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '440px', padding: '1.35rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-              <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.25rem', color: 'var(--brand-emerald)', margin: 0 }}>
-                Add Tableware / Cutlery Item
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsAddCutleryModalOpen(false)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
-              >
+              <h3 style={{ fontSize: '1.1rem' }}>Add Custom Cutlery</h3>
+              <button type="button" onClick={() => setIsAddCutleryModalOpen(false)} style={{ border: 'none', background: 'none', cursor: 'pointer' }}>
                 <X size={18} />
               </button>
             </div>
-
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, marginBottom: '0.2rem' }}>
-                  Item Name *
-                </label>
+              <input
+                type="text"
+                className="form-control"
+                placeholder="Item Name (e.g. Copper Water Goblets) *"
+                value={newCutleryName}
+                onChange={(e) => setNewCutleryName(e.target.value)}
+              />
+              <div className="responsive-grid-2">
+                <select className="form-control" value={newCutleryCat} onChange={(e) => setNewCutleryCat(e.target.value)}>
+                  <option value="Plates & Dinnerware">Plates & Dinnerware</option>
+                  <option value="Flatware & Cutlery">Flatware & Cutlery</option>
+                  <option value="Glassware & Drinkware">Glassware & Drinkware</option>
+                  <option value="Buffet & Warming Stations">Buffet Stations</option>
+                  <option value="Linen & Napkins">Linen & Napkins</option>
+                  <option value="Serving Tableware">Serving Tableware</option>
+                </select>
                 <input
-                  type="text"
-                  placeholder="e.g. Copper Water Goblets, Gold Urli"
-                  value={newCutleryName}
-                  onChange={(e) => setNewCutleryName(e.target.value)}
-                  style={{ width: '100%', padding: '0.5rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-medium)', fontSize: '0.8125rem' }}
+                  type="number"
+                  min={1}
+                  className="form-control"
+                  value={newCutleryQty}
+                  onChange={(e) => setNewCutleryQty(parseInt(e.target.value) || 1)}
+                  placeholder="Quantity"
                 />
               </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, marginBottom: '0.2rem' }}>Category</label>
-                  <select
-                    value={newCutleryCat}
-                    onChange={(e) => setNewCutleryCat(e.target.value)}
-                    style={{ width: '100%', padding: '0.5rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-medium)', fontSize: '0.8125rem' }}
-                  >
-                    <option value="Plates & Dinnerware">Plates & Dinnerware</option>
-                    <option value="Flatware & Cutlery">Flatware & Cutlery</option>
-                    <option value="Glassware & Drinkware">Glassware & Drinkware</option>
-                    <option value="Buffet & Warming Stations">Buffet Stations</option>
-                    <option value="Linen & Napkins">Linen & Napkins</option>
-                    <option value="Serving Tableware">Serving Tableware</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, marginBottom: '0.2rem' }}>Quantity</label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={newCutleryQty}
-                    onChange={(e) => setNewCutleryQty(parseInt(e.target.value) || 1)}
-                    style={{ width: '100%', padding: '0.5rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-medium)', fontSize: '0.8125rem' }}
-                  />
-                </div>
+              <div className="responsive-grid-2">
+                <input
+                  type="number"
+                  step="any"
+                  className="form-control"
+                  value={newCutleryUnitCost}
+                  onChange={(e) => setNewCutleryUnitCost(parseFloat(e.target.value) || 0)}
+                  placeholder="Unit Cost (₹)"
+                />
+                <select className="form-control" value={newCutleryIncluded} onChange={(e) => setNewCutleryIncluded(parseInt(e.target.value))}>
+                  <option value={1}>Included in Rate</option>
+                  <option value={0}>Extra Charge</option>
+                </select>
               </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, marginBottom: '0.2rem' }}>Unit Cost (₹)</label>
-                  <input
-                    type="number"
-                    step="any"
-                    value={newCutleryUnitCost}
-                    onChange={(e) => setNewCutleryUnitCost(parseFloat(e.target.value) || 0)}
-                    style={{ width: '100%', padding: '0.5rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-medium)', fontSize: '0.8125rem' }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, marginBottom: '0.2rem' }}>Cost Mode</label>
-                  <select
-                    value={newCutleryIncluded}
-                    onChange={(e) => setNewCutleryIncluded(parseInt(e.target.value))}
-                    style={{ width: '100%', padding: '0.5rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-medium)', fontSize: '0.8125rem' }}
-                  >
-                    <option value={1}>Included in Plate Rate</option>
-                    <option value={0}>Extra Rental Charge</option>
-                  </select>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem' }}>
+              <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.35rem' }}>
                 <button type="button" onClick={() => setIsAddCutleryModalOpen(false)} className="btn btn-outline" style={{ flex: 1 }}>
                   Cancel
                 </button>
                 <button
                   type="button"
-                  onClick={handleAddCustomCutlery}
                   disabled={!newCutleryName.trim()}
-                  className="btn btn-gold"
+                  onClick={handleAddCustomCutlery}
+                  className="btn btn-primary"
                   style={{ flex: 1 }}
                 >
-                  Add to Quotation
+                  Add Item
                 </button>
               </div>
             </div>
           </div>
         </div>
       )}
-
-      <style>{`
-        @media (max-width: 1024px) {
-          .builder-layout { grid-template-columns: 1fr !important; }
-        }
-      `}</style>
     </div>
   );
 };

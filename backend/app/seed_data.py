@@ -40,30 +40,30 @@ def seed_database():
         website, gst_number, quotation_prefix, default_terms, currency_symbol, date_format, logo_path
     ) VALUES (
         1,
-        'B & Co',
-        'WEDDING EVENTS AND CATERS',
-        '+91 790 725 4973',
-        '+91 9072 400 824',
-        'events@bandco.com',
-        'Sasthamcotta, Kollam',
-        'Trivandrum, Kerala',
-        'www.bandcoevents.com',
-        '32AAECB1234F1Z9',
-        'QT-2026-',
-        'Seasonal items like specific fish, fruits are subjected to their availability.',
+        'CaterNex Demo Catering',
+        'BANQUET & EVENT CATERING',
+        '+91 98765 43210',
+        '+91 98765 43211',
+        'events@caternex.com',
+        'City Center',
+        'Kochi, Kerala',
+        'www.caternex.com',
+        '32AAECC1234F1Z9',
+        'CN-2026-',
+        'Seasonal items like specific fish and fruits are subject to availability.',
         '₹',
         'DD/MM/YYYY',
-        '/assets/logo.jpg'
+        '/caternex-icon.svg'
     )
     ''')
 
     # 2. Users & Roles
     users_data = [
-        ('admin@bandco.com', hash_pw('admin123'), 'B & Co Admin', 'ADMIN', 100.0),
-        ('manager@bandco.com', hash_pw('manager123'), 'Sujith Kumar', 'MANAGER', 15.0),
-        ('sales@bandco.com', hash_pw('sales123'), 'Ananya Nair', 'SALESPERSON', 5.0),
-        ('kitchen@bandco.com', hash_pw('kitchen123'), 'Chef Mohanraj Pillai', 'KITCHEN', 0.0),
-        ('accounts@bandco.com', hash_pw('accounts123'), 'Deepa Krishnan', 'ACCOUNTS', 0.0),
+        ('admin@caternex.com', hash_pw('admin123'), 'CaterNex Admin', 'ADMIN', 100.0),
+        ('manager@caternex.com', hash_pw('manager123'), 'Sujith Kumar', 'MANAGER', 15.0),
+        ('sales@caternex.com', hash_pw('sales123'), 'Ananya Nair', 'SALESPERSON', 5.0),
+        ('kitchen@caternex.com', hash_pw('kitchen123'), 'Chef Mohanraj Pillai', 'KITCHEN', 0.0),
+        ('accounts@caternex.com', hash_pw('accounts123'), 'Deepa Krishnan', 'ACCOUNTS', 0.0),
     ]
     cursor.executemany('''
     INSERT INTO users (email, password_hash, full_name, role, max_discount_pct)
@@ -92,7 +92,7 @@ def seed_database():
     for row in cursor.execute("SELECT id, name FROM categories").fetchall():
         cat_map[row[1]] = row[0]
 
-    # 4. ONLY items from the B & Co brochure (is_demo_price = 0)
+    # 4. Standard catalog items (is_demo_price = 0)
     items_data = [
         # Cold beverages
         (cat_map['Cold Beverages'], 'Passion Fruit Mojito', '', 'STANDARD', 'PER_PERSON', 45.0, 0, 0, 1),
@@ -167,7 +167,7 @@ def seed_database():
     cursor.execute('''
     INSERT INTO clients (name, company, phone, email, address, notes)
     VALUES (
-        'Dr Liya Zara Saji',
+        'Ananya Menon',
         '',
         '7736094757',
         'liya.zara@example.com',
@@ -293,8 +293,8 @@ def seed_database():
     ) VALUES (
         'QT-2026-000001', ?, ?, 700, ?, 'PERCENTAGE', 0.0, 0.0, 5.0, ?, ?, 'CONFIRMED',
         'Seasonal items like specific fish, fruits are subjected to their availability.',
-        'Official 700 pax Engagement proposal from B & Co flyer',
-        'B & Co Admin'
+        'Sample 700 pax Engagement proposal',
+        'CaterNex Admin'
     )
     ''', (client_id, event_id, subtotal, tax_amt, grand_total))
     quotation_id = cursor.lastrowid

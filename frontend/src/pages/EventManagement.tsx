@@ -183,15 +183,10 @@ export const EventManagement: React.FC<EventManagementProps> = ({ userRole, onNa
         )}
       </div>
 
-      {/* Main Two-Column Layout: Calendar Grid + Agenda */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'minmax(0, 1.4fr) minmax(320px, 1fr)',
-        gap: '1.75rem',
-        alignItems: 'start'
-      }}>
+      {/* Main Responsive Layout: Calendar Grid + Agenda */}
+      <div className="event-calendar-layout">
         {/* LEFT: Interactive Monthly Calendar */}
-        <div className="luxury-card" style={{ padding: '1.5rem' }}>
+        <div className="luxury-card" style={{ padding: '1rem' }}>
           {/* Calendar Month Header */}
           <div style={{
             display: 'flex',

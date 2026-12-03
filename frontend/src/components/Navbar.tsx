@@ -1,93 +1,117 @@
 import React from 'react';
 import { User, Tenant } from '../types';
-import { LogOut, ShieldCheck, Eye, Sparkles } from 'lucide-react';
+import { LogOut, Menu, ShieldCheck, Eye } from 'lucide-react';
 
 interface NavbarProps {
   currentUser: User | null;
   activeTenant: Tenant | null;
   allTenants?: Tenant[];
+  currentView?: string;
   onLogout: () => void;
   toggleSidebar?: () => void;
 }
 
+const VIEW_LABELS: Record<string, string> = {
+  'new-quotation': 'New Proposal',
+  quotations: 'Proposals',
+  events: 'Events Calendar',
+  clients: 'Clients',
+  menu: 'Menu & Recipes',
+  'menu-groups': 'Menu Groups',
+  ingredients: 'Ingredients',
+  cutlery: 'Cutlery & Tableware',
+  costing: 'Costing & Margins'
+};
+
 export const Navbar: React.FC<NavbarProps> = ({
   currentUser,
   activeTenant,
-  onLogout
+  currentView,
+  onLogout,
+  toggleSidebar
 }) => {
   const isAdmin = currentUser?.role === 'ADMIN';
-  const isStaffUser = currentUser?.role === 'USER';
+  const pageLabel = (currentView && VIEW_LABELS[currentView]) || activeTenant?.name || 'CaterNex';
 
   return (
-    <header style={{
-      height: '64px',
-      backgroundColor: 'var(--bg-card)',
-      borderBottom: '1px solid var(--border-subtle)',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      padding: '0 2rem',
-      position: 'sticky',
-      top: 0,
-      zIndex: 100
-    }}>
-      {/* Brand Identity / Active Catering Service */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
-        <span style={{
-          fontFamily: 'var(--font-serif)',
-          fontSize: '1.25rem',
-          fontWeight: 800,
-          color: 'var(--brand-emerald)',
-          letterSpacing: '0.01em'
-        }}>
-          {activeTenant?.name || 'Catering Services'}
-        </span>
-        <span style={{ color: 'var(--border-medium)' }}>|</span>
-        <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>
-          {activeTenant?.tagline || 'Banquets & Event Catering'}
-        </span>
+    <header className="top-navbar">
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
+        <button
+          type="button"
+          className="navbar-menu-btn"
+          onClick={toggleSidebar}
+          aria-label="Open menu"
+        >
+          <Menu size={20} />
+        </button>
+
+        <div style={{ minWidth: 0 }}>
+          <div style={{
+            fontFamily: 'var(--font-serif)',
+            fontSize: '1.02rem',
+            fontWeight: 700,
+            color: 'var(--text-main)',
+            lineHeight: 1.2,
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis'
+          }}>
+            {pageLabel}
+          </div>
+          <div style={{
+            fontSize: '0.72rem',
+            color: 'var(--text-muted)',
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis'
+          }}>
+            {activeTenant?.name || 'CaterNex'}
+          </div>
+        </div>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
-        {/* Role Badge */}
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.35rem',
-          backgroundColor: isAdmin ? 'rgba(22, 101, 52, 0.1)' : 'rgba(37, 99, 235, 0.1)',
-          color: isAdmin ? '#15803D' : '#1D4ED8',
-          border: `1px solid ${isAdmin ? 'rgba(22, 101, 52, 0.25)' : 'rgba(37, 99, 235, 0.25)'}`,
-          padding: '0.25rem 0.65rem',
-          borderRadius: 'var(--radius-full)',
-          fontSize: '0.75rem',
-          fontWeight: 700
-        }}>
-          {isAdmin ? <ShieldCheck size={14} /> : <Eye size={14} />}
-          <span>{isAdmin ? 'Admin (Full Edit Access)' : 'Staff User (View Only)'}</span>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexShrink: 0 }}>
+        <div
+          className="hide-on-mobile"
+          style={{
+            alignItems: 'center',
+            gap: '0.3rem',
+            backgroundColor: isAdmin ? '#ECFDF5' : '#EFF6FF',
+            color: isAdmin ? '#047857' : '#1D4ED8',
+            border: `1px solid ${isAdmin ? '#A7F3D0' : '#BFDBFE'}`,
+            padding: '0.22rem 0.6rem',
+            borderRadius: 'var(--radius-full)',
+            fontSize: '0.72rem',
+            fontWeight: 600
+          }}
+        >
+          {isAdmin ? <ShieldCheck size={13} /> : <Eye size={13} />}
+          <span>{isAdmin ? 'Admin' : 'Staff'}</span>
         </div>
 
         {currentUser && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', paddingLeft: '0.75rem', borderLeft: '1px solid var(--border-subtle)' }}>
-            <span style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-main)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <span
+              className="hide-on-mobile"
+              style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}
+            >
               {currentUser.full_name}
             </span>
             <button
+              type="button"
               onClick={onLogout}
-              title="Logout"
+              title="Sign Out"
+              aria-label="Sign Out"
               className="btn btn-outline btn-sm"
               style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.35rem',
-                fontSize: '0.75rem',
-                padding: '0.3rem 0.65rem',
-                color: '#B91C1C',
+                padding: '0.35rem 0.6rem',
+                color: '#DC2626',
                 borderColor: '#FECACA',
                 backgroundColor: '#FEF2F2'
               }}
             >
-              <LogOut size={13} />
-              <span>Sign Out</span>
+              <LogOut size={14} />
+              <span className="hide-on-mobile">Sign Out</span>
             </button>
           </div>
         )}

@@ -70,6 +70,23 @@ export interface MenuItem {
   ingredient_count?: number;
 }
 
+export interface MenuGroup {
+  id: number;
+  tenant_id?: number;
+  name: string;
+  description?: string;
+  pricing_mode: 'SUM_OF_DISHES' | 'FIXED_PRICE';
+  fixed_price?: number | null;
+  pricing_unit: PricingUnit;
+  display_order: number;
+  is_active: number;
+  items: MenuItem[];
+  menu_item_ids: number[];
+  item_count: number;
+  calculated_price: number;
+  effective_price: number;
+}
+
 export interface Package {
   id: number;
   name: string;
@@ -128,6 +145,7 @@ export interface QuotationItem {
   menu_item_id?: number;
   item_name_snapshot: string;
   category_snapshot?: string;
+  menu_group_name?: string | null;
   service_type_snapshot?: ServiceType;
   pricing_unit_snapshot?: PricingUnit;
   selling_price_snapshot: number;

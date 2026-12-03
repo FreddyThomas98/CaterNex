@@ -314,8 +314,56 @@ export const CutleryManagement: React.FC<CutleryManagementProps> = ({ userRole }
         </div>
       </div>
 
-      {/* Cutlery Inventory Table */}
-      <div className="luxury-card" style={{ overflowX: 'auto' }}>
+      {/* Mobile Cutlery Cards */}
+      <div className="mobile-only-cards" style={{ marginBottom: '1rem' }}>
+        {loading ? (
+          <div className="luxury-card" style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+            Loading tableware...
+          </div>
+        ) : filteredItems.length === 0 ? (
+          <div className="luxury-card" style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+            No tableware items found.
+          </div>
+        ) : (
+          filteredItems.map(item => {
+            const sampleQty = item.calculation_type === 'PER_GUEST'
+              ? Math.ceil(500 * item.default_ratio)
+              : Math.ceil(item.default_ratio);
+            return (
+              <div key={item.id} className="luxury-card" style={{ padding: '0.9rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>{item.name}</div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                      {item.category} • {item.calculation_type === 'PER_GUEST' ? `${item.default_ratio}×/guest` : `${item.default_ratio} fixed`}
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <div style={{ fontWeight: 700, fontSize: '0.95rem' }} className="tabular-nums">
+                      ₹{item.default_unit_cost.toFixed(2)}
+                    </div>
+                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>500 pax: {sampleQty} pcs</div>
+                  </div>
+                </div>
+                {!isReadOnly && (
+                  <div style={{ display: 'flex', gap: '0.45rem', marginTop: '0.7rem', paddingTop: '0.6rem', borderTop: '1px solid var(--border-subtle)' }}>
+                    <button type="button" onClick={() => openEditModal(item)} className="btn btn-outline btn-sm" style={{ flex: 1 }}>
+                      <Edit3 size={13} />
+                      <span>Edit</span>
+                    </button>
+                    <button type="button" onClick={() => handleDeleteItem(item.id, item.name)} className="btn btn-danger-soft btn-sm" aria-label="Delete cutlery">
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Desktop Cutlery Inventory Table */}
+      <div className="luxury-card desktop-only-table" style={{ overflowX: 'auto' }}>
         <table className="data-table">
           <thead>
             <tr>

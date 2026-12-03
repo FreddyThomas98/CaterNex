@@ -147,14 +147,14 @@ export const QuotationsList: React.FC<QuotationsListProps> = ({ userRole, onNavi
         flexWrap: 'wrap',
         gap: '0.85rem'
       }}>
-        <div style={{ display: 'flex', gap: '0.35rem' }}>
+        <div className="scroll-x-pills">
           {['ALL', 'DRAFT', 'SENT', 'CONFIRMED'].map(st => (
             <button
               key={st}
               type="button"
               onClick={() => setSelectedStatus(st)}
               className={`cat-pill ${selectedStatus === st ? 'active' : ''}`}
-              style={{ padding: '0.3rem 0.75rem', fontSize: '0.75rem' }}
+              style={{ padding: '0.3rem 0.75rem', fontSize: '0.75rem', minHeight: '32px' }}
             >
               {st}
             </button>
@@ -167,23 +167,113 @@ export const QuotationsList: React.FC<QuotationsListProps> = ({ userRole, onNavi
           gap: '0.4rem',
           backgroundColor: 'var(--bg-canvas)',
           border: '1px solid var(--border-medium)',
-          borderRadius: 'var(--radius-full)',
+          borderRadius: 'var(--radius-md)',
           padding: '0.35rem 0.75rem',
-          minWidth: '220px'
+          flex: '1 1 200px',
+          minWidth: '180px'
         }}>
           <Search size={14} color="var(--text-muted)" />
           <input
             type="text"
-            placeholder="Search quotations..."
+            placeholder="Search proposals..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            style={{ border: 'none', outline: 'none', backgroundColor: 'transparent', fontSize: '0.8125rem', width: '100%' }}
+            style={{ border: 'none', outline: 'none', backgroundColor: 'transparent', fontSize: '0.84rem', width: '100%' }}
           />
         </div>
       </div>
 
-      {/* Quotations Data Table */}
-      <div className="luxury-card" style={{ overflowX: 'auto' }}>
+      {/* Mobile Quotations Cards */}
+      <div className="mobile-only-cards" style={{ marginBottom: '1rem' }}>
+        {loading ? (
+          <div className="luxury-card" style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+            Loading proposals...
+          </div>
+        ) : quotations.length === 0 ? (
+          <div className="luxury-card" style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+            No proposals found.
+          </div>
+        ) : (
+          quotations.map(q => (
+            <div key={q.id} className="luxury-card" style={{ padding: '0.95rem', display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--text-main)' }}>{q.client_name || 'Walk-in Client'}</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                    {q.quotation_number} • {q.created_at?.slice(0, 10)}
+                  </div>
+                </div>
+                {userRole === 'USER' ? (
+                  <span className="badge badge-emerald">{q.status}</span>
+                ) : (
+                  <select
+                    value={q.status}
+                    onChange={(e) => handleStatusChange(q.id, e.target.value)}
+                    className="form-control"
+                    style={{ width: 'auto', minHeight: '32px', padding: '0.2rem 1.75rem 0.2rem 0.55rem', fontSize: '0.74rem', fontWeight: 700 }}
+                  >
+                    <option value="DRAFT">DRAFT</option>
+                    <option value="SENT">SENT</option>
+                    <option value="CONFIRMED">CONFIRMED</option>
+                  </select>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.8rem', color: 'var(--text-secondary)', padding: '0.5rem 0.65rem', backgroundColor: '#F8FAFC', borderRadius: '8px' }}>
+                <div>
+                  <div style={{ fontWeight: 600, color: 'var(--text-main)' }}>{q.event_type || 'Catering Event'}</div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{q.venue || 'Venue pending'} • {q.guest_count} pax</div>
+                </div>
+                <div style={{ fontWeight: 700, fontSize: '1.05rem', color: 'var(--text-main)' }} className="tabular-nums">
+                  ₹{q.grand_total.toLocaleString()}
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: userRole !== 'USER' ? '1fr 1fr' : '1fr 1fr', gap: '0.4rem' }}>
+                <button onClick={() => handleOpenReview(q.id)} className="btn btn-outline btn-sm">
+                  <Eye size={13} />
+                  <span>Preview</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => api.downloadQuotationPdf(q.id, `${q.quotation_number}.pdf`)}
+                  className="btn btn-primary btn-sm"
+                >
+                  <Download size={13} />
+                  <span>PDF</span>
+                </button>
+                <button onClick={() => setSelectedPurchaseQuoteId(q.id)} className="btn btn-outline btn-sm">
+                  <ShoppingCart size={13} />
+                  <span>Purchase List</span>
+                </button>
+                {userRole !== 'USER' && (
+                  <div style={{ display: 'flex', gap: '0.35rem' }}>
+                    <button
+                      onClick={() => onNavigate('new-quotation', { quotationId: q.id })}
+                      className="btn btn-outline btn-sm"
+                      style={{ flex: 1 }}
+                    >
+                      <Edit3 size={13} />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setQuotationToDelete(q); setDeleteError(''); }}
+                      className="btn btn-danger-soft btn-sm"
+                      aria-label="Delete proposal"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Desktop Quotations Data Table */}
+      <div className="luxury-card desktop-only-table" style={{ overflowX: 'auto' }}>
         <table className="data-table">
           <thead>
             <tr>
@@ -465,7 +555,8 @@ export const QuotationsList: React.FC<QuotationsListProps> = ({ userRole, onNavi
               is_active: 1,
               display_order: 0
             },
-            quantity: i.quantity
+            quantity: i.quantity,
+            menuGroupName: i.menu_group_name || null
           })) : []}
           selectedAddons={[]}
           cutlery={selectedQuotation.cutlery || []}

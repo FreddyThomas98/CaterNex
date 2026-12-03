@@ -1,20 +1,21 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { MenuItem, Category, UserRole, PricingUnit, ServiceType, Ingredient, RecipeIngredient } from '../types';
+import { MenuItem, MenuGroup, Category, UserRole, PricingUnit, ServiceType, Ingredient, RecipeIngredient } from '../types';
 import { api } from '../services/api';
 import {
   Search, Plus, Edit3, Check, X, Flame, Sparkles, Trash2, Upload,
   Image as ImageIcon, Utensils, ChefHat, ArrowRight, ArrowLeft,
-  PlusCircle, Calculator, Tag, Clock, Layers, Carrot, ShoppingBag
+  PlusCircle, Calculator, Tag, Clock, Layers, Carrot, ShoppingBag, FolderKanban
 } from 'lucide-react';
 import { RecipeModal } from '../components/RecipeModal';
+import { MenuGroupsPanel } from '../components/MenuGroupsPanel';
 
 interface MenuManagementProps {
   userRole: UserRole;
-  defaultTab?: 'dishes' | 'ingredients';
+  defaultTab?: 'dishes' | 'groups' | 'ingredients';
 }
 
 export const MenuManagement: React.FC<MenuManagementProps> = ({ userRole, defaultTab = 'dishes' }) => {
-  const [mainTab, setMainTab] = useState<'dishes' | 'ingredients'>(defaultTab);
+  const [mainTab, setMainTab] = useState<'dishes' | 'groups' | 'ingredients'>(defaultTab);
 
   useEffect(() => {
     if (defaultTab) {
@@ -24,6 +25,7 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({ userRole, defaul
   const isReadOnly = userRole === 'USER';
   const [categories, setCategories] = useState<Category[]>([]);
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
+  const [menuGroups, setMenuGroups] = useState<MenuGroup[]>([]);
   const [allIngredients, setAllIngredients] = useState<Ingredient[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedCatId, setSelectedCatId] = useState<number | null>(null);
@@ -118,14 +120,16 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({ userRole, defaul
   const loadData = async () => {
     try {
       setLoading(true);
-      const [cats, items, ings] = await Promise.all([
+      const [cats, items, ings, groups] = await Promise.all([
         api.getCategories(),
         api.getMenuItems(),
-        api.getIngredients()
+        api.getIngredients(),
+        api.getMenuGroups().catch(() => [] as MenuGroup[])
       ]);
       setCategories(cats);
       setMenuItems(items);
       setAllIngredients(ings);
+      setMenuGroups(groups);
 
       if (cats.length > 0 && !formData.category_id) {
         setFormData(prev => ({ ...prev, category_id: cats[0].id }));
@@ -603,83 +607,48 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({ userRole, defaul
 
   return (
     <div className="page-wrapper" style={{ maxWidth: '1280px' }}>
-      {/* Top Tab Switcher: Dishes vs Ingredients */}
-      <div style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: '0.65rem',
-        borderBottom: '2px solid var(--border-subtle)',
-        marginBottom: '1.75rem',
-        paddingBottom: '0.25rem'
-      }}>
+      {/* Top Minimal Segmented Tab Switcher: Dishes | Menu Groups | Ingredients */}
+      <div className="scroll-x-pills" style={{ marginBottom: '1.25rem', paddingBottom: '0.35rem', borderBottom: '1px solid var(--border-subtle)' }}>
         <button
           type="button"
           onClick={() => setMainTab('dishes')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.55rem',
-            padding: '0.75rem 1.35rem',
-            borderRadius: 'var(--radius-md) var(--radius-md) 0 0',
-            border: 'none',
-            backgroundColor: mainTab === 'dishes' ? 'var(--brand-emerald)' : 'transparent',
-            color: mainTab === 'dishes' ? '#FFFFFF' : 'var(--text-secondary)',
-            fontWeight: 700,
-            fontSize: '0.875rem',
-            cursor: 'pointer',
-            boxShadow: mainTab === 'dishes' ? '0 4px 12px rgba(10, 37, 24, 0.15)' : 'none',
-            transition: 'all 0.18s ease'
-          }}
+          className={`cat-pill ${mainTab === 'dishes' ? 'active' : ''}`}
         >
-          <Utensils size={16} />
-          <span>Brochure Dishes & Recipes</span>
-          <span style={{
-            backgroundColor: mainTab === 'dishes' ? 'rgba(255, 255, 255, 0.25)' : 'var(--bg-canvas)',
-            color: mainTab === 'dishes' ? '#FFFFFF' : 'var(--text-muted)',
-            padding: '0.1rem 0.5rem',
-            borderRadius: '10px',
-            fontSize: '0.6875rem',
-            fontWeight: 800
-          }}>
-            {menuItems.length}
-          </span>
+          <Utensils size={15} />
+          <span>Dishes</span>
+          <span style={{ opacity: 0.75, fontSize: '0.72rem' }}>({menuItems.length})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setMainTab('groups')}
+          className={`cat-pill ${mainTab === 'groups' ? 'active' : ''}`}
+        >
+          <FolderKanban size={15} />
+          <span>Menu Groups</span>
+          <span style={{ opacity: 0.75, fontSize: '0.72rem' }}>({menuGroups.length})</span>
         </button>
 
         <button
           type="button"
           onClick={() => setMainTab('ingredients')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.55rem',
-            padding: '0.75rem 1.35rem',
-            borderRadius: 'var(--radius-md) var(--radius-md) 0 0',
-            border: 'none',
-            backgroundColor: mainTab === 'ingredients' ? 'var(--brand-emerald)' : 'transparent',
-            color: mainTab === 'ingredients' ? '#FFFFFF' : 'var(--text-secondary)',
-            fontWeight: 700,
-            fontSize: '0.875rem',
-            cursor: 'pointer',
-            boxShadow: mainTab === 'ingredients' ? '0 4px 12px rgba(10, 37, 24, 0.15)' : 'none',
-            transition: 'all 0.18s ease'
-          }}
+          className={`cat-pill ${mainTab === 'ingredients' ? 'active' : ''}`}
         >
-          <Carrot size={16} />
-          <span>Raw Material Ingredients</span>
-          <span style={{
-            backgroundColor: mainTab === 'ingredients' ? 'rgba(255, 255, 255, 0.25)' : 'var(--bg-canvas)',
-            color: mainTab === 'ingredients' ? '#FFFFFF' : 'var(--text-muted)',
-            padding: '0.1rem 0.5rem',
-            borderRadius: '10px',
-            fontSize: '0.6875rem',
-            fontWeight: 800
-          }}>
-            {allIngredients.length}
-          </span>
+          <Carrot size={15} />
+          <span>Ingredients</span>
+          <span style={{ opacity: 0.75, fontSize: '0.72rem' }}>({allIngredients.length})</span>
         </button>
       </div>
 
-      {mainTab === 'dishes' ? (
+      {mainTab === 'groups' ? (
+        <MenuGroupsPanel
+          groups={menuGroups}
+          menuItems={menuItems}
+          categories={categories}
+          isReadOnly={isReadOnly}
+          onRefresh={loadData}
+        />
+      ) : mainTab === 'dishes' ? (
         <>
           {/* Header */}
       <div style={{
@@ -776,8 +745,81 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({ userRole, defaul
         </div>
       </div>
 
-      {/* Table */}
-      <div className="luxury-card" style={{ overflowX: 'auto', marginBottom: '2rem' }}>
+      {/* Mobile Dish Cards */}
+      <div className="mobile-only-cards" style={{ marginBottom: '1.5rem' }}>
+        {loading ? (
+          <div className="luxury-card" style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+            Loading dishes...
+          </div>
+        ) : filteredItems.length === 0 ? (
+          <div className="luxury-card" style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+            No dishes found.
+          </div>
+        ) : (
+          filteredItems.map(item => (
+            <div key={item.id} className="luxury-card" style={{ padding: '0.9rem' }}>
+              <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+                {item.image_url ? (
+                  <img
+                    src={item.image_url}
+                    alt={item.name}
+                    style={{ width: '48px', height: '48px', borderRadius: '10px', objectFit: 'cover', flexShrink: 0, border: '1px solid var(--border-subtle)' }}
+                    onError={(e) => { (e.currentTarget as HTMLElement).style.display = 'none'; }}
+                  />
+                ) : (
+                  <div style={{ width: '48px', height: '48px', borderRadius: '10px', backgroundColor: '#F1F5F9', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748B', flexShrink: 0 }}>
+                    <Utensils size={18} />
+                  </div>
+                )}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: '0.94rem', color: 'var(--text-main)' }}>{item.name}</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                    {item.category_name || categories.find(c => c.id === item.category_id)?.name || 'General'} • {item.pricing_unit.replace('_', ' ')}
+                  </div>
+                </div>
+                <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: '0.98rem', color: 'var(--text-main)' }} className="tabular-nums">
+                    ₹{item.selling_price}
+                  </div>
+                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                    Cost ₹{item.food_cost ?? Math.round((item.selling_price || 0) * 0.4)}
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.75rem', paddingTop: '0.65rem', borderTop: '1px solid var(--border-subtle)' }}>
+                <button
+                  type="button"
+                  onClick={() => setRecipeModalItem(item)}
+                  className="btn btn-outline btn-sm"
+                  style={{ flex: 1 }}
+                >
+                  <ChefHat size={13} />
+                  <span>Recipe</span>
+                </button>
+                {!isReadOnly && (
+                  <>
+                    <button type="button" onClick={() => handleOpenEdit(item)} className="btn btn-outline btn-sm" style={{ flex: 1 }}>
+                      <Edit3 size={13} />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); handleDeleteItem(item); }}
+                      className="btn btn-danger-soft btn-sm"
+                      aria-label="Delete dish"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Desktop Table */}
+      <div className="luxury-card desktop-only-table" style={{ overflowX: 'auto', marginBottom: '2rem' }}>
         <table className="data-table">
           <thead>
             <tr>
@@ -1076,8 +1118,56 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({ userRole, defaul
             </div>
           </div>
 
-          {/* Ingredients Table */}
-          <div className="luxury-card" style={{ overflowX: 'auto', marginBottom: '2rem' }}>
+          {/* Mobile Ingredients Cards */}
+          <div className="mobile-only-cards" style={{ marginBottom: '1.5rem' }}>
+            {loading ? (
+              <div className="luxury-card" style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                Loading ingredients...
+              </div>
+            ) : filteredIngredients.length === 0 ? (
+              <div className="luxury-card" style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                No ingredients found.
+              </div>
+            ) : (
+              filteredIngredients.map(ing => {
+                const effCost = ing.effective_cost ?? Math.round(ing.purchase_price * (1 + (ing.wastage_pct || 0) / 100) * 100) / 100;
+                return (
+                  <div key={ing.id} className="luxury-card" style={{ padding: '0.9rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>{ing.name}</div>
+                        <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                          {ing.category || 'General'} • per {ing.unit}{ing.supplier ? ` • ${ing.supplier}` : ''}
+                        </div>
+                      </div>
+                      <div style={{ textAlign: 'right' }}>
+                        <div style={{ fontWeight: 700, fontSize: '0.95rem' }} className="tabular-nums">
+                          ₹{Number(effCost).toFixed(2)}
+                        </div>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                          Base ₹{Number(ing.purchase_price).toFixed(2)} (+{(ing.wastage_pct || 0).toFixed(1)}%)
+                        </div>
+                      </div>
+                    </div>
+                    {!isReadOnly && (
+                      <div style={{ display: 'flex', gap: '0.45rem', marginTop: '0.7rem', paddingTop: '0.6rem', borderTop: '1px solid var(--border-subtle)' }}>
+                        <button type="button" onClick={() => handleOpenEditIngredient(ing)} className="btn btn-outline btn-sm" style={{ flex: 1 }}>
+                          <Edit3 size={13} />
+                          <span>Edit</span>
+                        </button>
+                        <button type="button" onClick={() => handleDeleteIngredient(ing)} className="btn btn-danger-soft btn-sm" aria-label="Delete ingredient">
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Desktop Ingredients Table */}
+          <div className="luxury-card desktop-only-table" style={{ overflowX: 'auto', marginBottom: '2rem' }}>
             <table className="data-table">
               <thead>
                 <tr>

@@ -128,16 +128,17 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({ userRole, on
       {/* Search Bar */}
       <div style={{
         backgroundColor: 'var(--bg-card)',
-        padding: '0.85rem 1.25rem',
+        padding: '0.75rem 1rem',
         borderRadius: 'var(--radius-lg)',
         border: '1px solid var(--border-subtle)',
-        marginBottom: '1.5rem',
+        marginBottom: '1.25rem',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        gap: '1rem'
+        flexWrap: 'wrap',
+        gap: '0.75rem'
       }}>
-        <form onSubmit={handleSearch} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', maxWidth: '350px', width: '100%' }}>
+        <form onSubmit={handleSearch} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flex: '1 1 220px', minWidth: 0 }}>
           <Search size={16} color="var(--text-muted)" />
           <input
             type="text"
@@ -148,16 +149,12 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({ userRole, on
           />
         </form>
         <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-          Total registered clients: {clients.length}
+          {clients.length} clients
         </div>
       </div>
 
       {/* Grid of Client Cards */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
-        gap: '1.25rem'
-      }}>
+      <div className="cards-grid">
         {loading ? (
           <div style={{ gridColumn: '1/-1', textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
             Loading clients...
@@ -285,7 +282,7 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({ userRole, on
                   type="text"
                   value={formData.name || ''}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="e.g. Dr Liya Zara Saji"
+                  placeholder="e.g. Ananya Menon"
                   style={{ width: '100%', padding: '0.6rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-medium)' }}
                 />
               </div>

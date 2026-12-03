@@ -3,6 +3,7 @@ import { User, Tenant } from './types';
 import { api } from './services/api';
 import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
+import { MobileBottomNav } from './components/MobileBottomNav';
 import { Login } from './pages/Login';
 import { NewQuotation } from './pages/NewQuotation';
 import { QuotationsList } from './pages/QuotationsList';
@@ -16,8 +17,8 @@ import { SuperAdminPortal } from './pages/SuperAdminPortal';
 
 export function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(() => {
-    const saved = localStorage.getItem('catering_user') || localStorage.getItem('bandco_user');
-    const token = localStorage.getItem('catering_token') || localStorage.getItem('bandco_token');
+    const saved = localStorage.getItem('catering_user');
+    const token = localStorage.getItem('catering_token');
     if (saved && token) {
       try {
         return JSON.parse(saved);
@@ -52,9 +53,8 @@ export function App() {
     return 'new-quotation';
   });
   const [viewParams, setViewParams] = useState<any>(null);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
-  // Load tenants and settings
   const refreshTenants = async () => {
     if (!currentUser) return;
     try {
@@ -105,6 +105,8 @@ export function App() {
     }
     setViewParams(params || null);
     setCurrentView(view);
+    setMobileDrawerOpen(false);
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   };
 
   const handleLogout = () => {
@@ -112,16 +114,15 @@ export function App() {
     localStorage.removeItem('catering_user');
     localStorage.removeItem('active_tenant');
     localStorage.removeItem('active_tenant_id');
-    localStorage.removeItem('bandco_token');
-    localStorage.removeItem('bandco_user');
     setCurrentUser(null);
     setActiveTenant(null);
+    setMobileDrawerOpen(false);
   };
 
   if (!currentUser) {
     return (
       <Login
-        onLoginSuccess={(user, token, tenant) => {
+        onLoginSuccess={(user, _token, tenant) => {
           setCurrentUser(user);
           if (tenant) {
             setActiveTenant(tenant);
@@ -138,17 +139,15 @@ export function App() {
     );
   }
 
-  // Super Admin does NOT use the daily catering ERP app
   if (currentUser.role === 'SUPER_ADMIN') {
-    return (
-      <SuperAdminPortal onLogout={handleLogout} />
-    );
+    return <SuperAdminPortal onLogout={handleLogout} />;
   }
 
   const role = currentUser.role || 'ADMIN';
-  const effectiveView = (role === 'USER' && (currentView === 'new-quotation' || currentView === 'costing'))
-    ? 'quotations'
-    : currentView;
+  const effectiveView =
+    role === 'USER' && (currentView === 'new-quotation' || currentView === 'costing')
+      ? 'quotations'
+      : currentView;
 
   return (
     <div className="app-container">
@@ -157,7 +156,9 @@ export function App() {
         onNavigate={(view) => handleNavigate(view)}
         userRole={role}
         activeTenant={activeTenant}
-        isOpen={sidebarOpen}
+        isOpen={mobileDrawerOpen}
+        onClose={() => setMobileDrawerOpen(false)}
+        onLogout={handleLogout}
       />
 
       <div className="main-content">
@@ -165,14 +166,13 @@ export function App() {
           currentUser={currentUser}
           activeTenant={activeTenant}
           allTenants={allTenants}
+          currentView={effectiveView}
           onLogout={handleLogout}
-          toggleSidebar={() => setSidebarOpen(!sidebarOpen)}
+          toggleSidebar={() => setMobileDrawerOpen((prev) => !prev)}
         />
 
-        <main style={{ flex: 1, overflowY: 'auto' }}>
-          {effectiveView === 'procurement' && (
-            <ProcurementPage />
-          )}
+        <main style={{ flex: 1, minWidth: 0 }}>
+          {effectiveView === 'procurement' && <ProcurementPage />}
 
           {effectiveView === 'new-quotation' && (
             <NewQuotation
@@ -184,43 +184,41 @@ export function App() {
           )}
 
           {effectiveView === 'quotations' && (
-            <QuotationsList
-              userRole={role as any}
-              onNavigate={handleNavigate}
-            />
+            <QuotationsList userRole={role as any} onNavigate={handleNavigate} />
           )}
 
           {effectiveView === 'events' && (
-            <EventManagement
-              userRole={role as any}
-              onNavigate={handleNavigate}
-            />
+            <EventManagement userRole={role as any} onNavigate={handleNavigate} />
           )}
 
           {effectiveView === 'clients' && (
-            <ClientManagement
-              userRole={role as any}
-              onNavigate={handleNavigate}
-            />
+            <ClientManagement userRole={role as any} onNavigate={handleNavigate} />
           )}
 
           {effectiveView === 'menu' && (
             <MenuManagement userRole={role as any} defaultTab="dishes" />
           )}
 
+          {effectiveView === 'menu-groups' && (
+            <MenuManagement userRole={role as any} defaultTab="groups" />
+          )}
+
           {effectiveView === 'ingredients' && (
             <MenuManagement userRole={role as any} defaultTab="ingredients" />
           )}
 
-          {effectiveView === 'cutlery' && (
-            <CutleryManagement userRole={role as any} />
-          )}
+          {effectiveView === 'cutlery' && <CutleryManagement userRole={role as any} />}
 
-          {effectiveView === 'costing' && (
-            <CostingManagement userRole={role as any} />
-          )}
+          {effectiveView === 'costing' && <CostingManagement userRole={role as any} />}
         </main>
       </div>
+
+      <MobileBottomNav
+        currentView={effectiveView}
+        userRole={role}
+        onNavigate={(view) => handleNavigate(view)}
+        onOpenMore={() => setMobileDrawerOpen(true)}
+      />
     </div>
   );
 }

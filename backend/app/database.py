@@ -402,6 +402,38 @@ def init_db():
     );
     ''')
 
+    # 23. Customizable Menu Groups (e.g. Kerala Sadhya, Biriyani, North Indian)
+    cursor.execute('''
+    CREATE TABLE IF NOT EXISTS menu_groups (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tenant_id INTEGER REFERENCES tenants(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        description TEXT DEFAULT '',
+        pricing_mode TEXT DEFAULT 'SUM_OF_DISHES', -- SUM_OF_DISHES or FIXED_PRICE
+        fixed_price REAL,
+        pricing_unit TEXT DEFAULT 'PER_PERSON',
+        display_order INTEGER DEFAULT 0,
+        is_active INTEGER DEFAULT 1,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    ''')
+
+    cursor.execute('''
+    CREATE TABLE IF NOT EXISTS menu_group_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        group_id INTEGER REFERENCES menu_groups(id) ON DELETE CASCADE,
+        menu_item_id INTEGER REFERENCES menu_items(id) ON DELETE CASCADE,
+        display_order INTEGER DEFAULT 0,
+        UNIQUE(group_id, menu_item_id)
+    );
+    ''')
+
+    # Safe additive migration: menu_group_name on quotation_items
+    qi_cols = [col[1] for col in cursor.execute("PRAGMA table_info(quotation_items);").fetchall()]
+    if "menu_group_name" not in qi_cols:
+        cursor.execute("ALTER TABLE quotation_items ADD COLUMN menu_group_name TEXT;")
+
     conn.commit()
     conn.close()
 

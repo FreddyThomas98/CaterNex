@@ -316,58 +316,43 @@ export const SuperAdminPortal: React.FC<SuperAdminPortalProps> = ({ onLogout }) 
     <div style={{ minHeight: '100vh', backgroundColor: '#F8FAF9', display: 'flex', flexDirection: 'column' }}>
       {/* Super Admin Master Header */}
       <header style={{
-        height: '70px',
-        backgroundColor: '#0A192F',
-        borderBottom: '1px solid rgba(185, 146, 75, 0.3)',
+        minHeight: '60px',
+        backgroundColor: '#FFFFFF',
+        borderBottom: '1px solid #E2E8F0',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        padding: '0 2.5rem',
+        flexWrap: 'wrap',
+        gap: '0.75rem',
+        padding: '0.65rem clamp(1rem, 3vw, 2rem)',
         position: 'sticky',
         top: 0,
         zIndex: 100
       }}>
         {/* Brand identity */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-          <div style={{
-            width: '42px',
-            height: '42px',
-            borderRadius: '12px',
-            background: 'linear-gradient(135deg, #C59B4B 0%, #8E6822 100%)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: '#FFFFFF',
-            boxShadow: '0 4px 12px rgba(185, 146, 75, 0.35)'
-          }}>
-            <ChefHat size={24} strokeWidth={2.2} />
-          </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <img
+            src="/caternex-icon.svg"
+            alt="CaterNex"
+            style={{ width: '36px', height: '36px', borderRadius: '10px', flexShrink: 0 }}
+          />
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
               <span style={{
                 fontFamily: 'var(--font-serif)',
-                fontSize: '1.45rem',
-                fontWeight: 800,
-                color: '#FAF3E3',
-                letterSpacing: '-0.01em'
+                fontSize: '1.2rem',
+                fontWeight: 700,
+                color: '#0F172A',
+                letterSpacing: '-0.02em'
               }}>
                 CaterNex
               </span>
-              <span style={{
-                fontSize: '0.6875rem',
-                fontWeight: 800,
-                color: 'var(--brand-gold)',
-                backgroundColor: 'rgba(185, 146, 75, 0.2)',
-                padding: '0.15rem 0.5rem',
-                borderRadius: '9999px',
-                letterSpacing: '0.08em',
-                textTransform: 'uppercase'
-              }}>
-                Master Console
+              <span className="badge badge-emerald">
+                Super Admin
               </span>
             </div>
-            <div style={{ fontSize: '0.6875rem', color: '#9CA8A0', fontWeight: 500 }}>
-              Platform Super Admin Control • Client Provisioning & Security
+            <div className="hide-on-mobile" style={{ fontSize: '0.72rem', color: '#64748B', fontWeight: 500 }}>
+              Multi-Tenant Provisioning & Accounts
             </div>
           </div>
         </div>
@@ -870,7 +855,7 @@ export const SuperAdminPortal: React.FC<SuperAdminPortalProps> = ({ onLogout }) 
                         required
                         value={newUserEmail}
                         onChange={(e) => setNewUserEmail(e.target.value)}
-                        placeholder="e.g. user@bandco.com"
+                        placeholder="e.g. staff@company.com"
                         className="form-control"
                         style={{ fontSize: '0.8125rem' }}
                       />

@@ -9,7 +9,7 @@ interface QuotationReviewModalProps {
   client: Partial<Client> | null;
   event: Partial<CateringEvent> | null;
   guestCount: number;
-  selectedItems: { item: MenuItem; quantity: number }[];
+  selectedItems: { item: MenuItem; quantity: number; menuGroupName?: string | null }[];
   selectedAddons: { addon: Addon; quantity: number }[];
   cutlery?: CutleryItem[];
   discountType: 'PERCENTAGE' | 'FIXED';
@@ -44,10 +44,10 @@ export const QuotationReviewModal: React.FC<QuotationReviewModalProps> = ({
     (c: any) => c.is_selected !== false && (c.quantity || 0) > 0
   );
 
-  // Group items by category
-  const categories: { [cat: string]: { item: MenuItem; quantity: number }[] } = {};
+  // Group items by menuGroupName first (if added via a Menu Group), otherwise by category
+  const categories: { [cat: string]: { item: MenuItem; quantity: number; menuGroupName?: string | null }[] } = {};
   selectedItems.forEach(entry => {
-    const cat = entry.item.category_name || 'Special Delicacies';
+    const cat = entry.menuGroupName || entry.item.category_name || 'Special Delicacies';
     if (!categories[cat]) categories[cat] = [];
     categories[cat].push(entry);
   });
@@ -89,19 +89,18 @@ export const QuotationReviewModal: React.FC<QuotationReviewModalProps> = ({
   const grandTotal = taxableAmount + taxAmount;
 
   return (
-    <div className="modal-backdrop" onClick={onClose} style={{ zIndex: 1200, padding: '1.5rem' }}>
+    <div className="modal-backdrop" onClick={onClose} style={{ zIndex: 1200 }}>
       <div
         className="modal-card"
         onClick={(e) => e.stopPropagation()}
         style={{
-          maxWidth: '920px',
+          maxWidth: '900px',
           width: '100%',
           backgroundColor: '#FFFFFF',
           borderRadius: '16px',
-          boxShadow: '0 25px 60px -15px rgba(10, 25, 47, 0.35), 0 0 0 1px rgba(0,0,0,0.06)',
-          padding: '2.25rem',
+          padding: 'clamp(1rem, 3vw, 2rem)',
           position: 'relative',
-          maxHeight: '92vh',
+          maxHeight: '92dvh',
           overflowY: 'auto'
         }}
       >

@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: b-and-co-catering
+    name: caternex
     env: docker
     plan: free
     region: singapore

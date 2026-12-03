@@ -2,7 +2,7 @@ import sqlite3
 import hashlib
 from pathlib import Path
 
-DB_PATH = Path("C:/Users/Admin/.gemini/antigravity-ide/scratch/b-and-co-catering/backend/catering.db")
+DB_PATH = Path(__file__).resolve().parent.parent / "catering.db"
 
 def hash_pw(pw: str) -> str:
     return hashlib.sha256(pw.encode()).hexdigest()
